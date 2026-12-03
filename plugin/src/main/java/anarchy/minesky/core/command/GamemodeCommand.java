@@ -80,11 +80,11 @@ public final class GamemodeCommand implements CommandExecutor, TabCompleter {
             deny(sender);
             return true;
         }
-        Player target = CommandPlayers.resolve(args[1]);
-        if (target == null) {
-            missing(sender, args[1]);
+        var targetResult = CommandPlayers.resolveOnline(sender, args[1]);
+        if (PlayerLookupMessages.sendResolutionError(sender, targetResult, messages, feedback)) {
             return true;
         }
+        Player target = CommandPlayers.resolve(sender, args[1]);
         apply(sender, target, mode);
         return true;
     }
@@ -110,11 +110,11 @@ public final class GamemodeCommand implements CommandExecutor, TabCompleter {
             deny(sender);
             return true;
         }
-        Player target = CommandPlayers.resolve(args[0]);
-        if (target == null) {
-            missing(sender, args[0]);
+        var targetResult = CommandPlayers.resolveOnline(sender, args[0]);
+        if (PlayerLookupMessages.sendResolutionError(sender, targetResult, messages, feedback)) {
             return true;
         }
+        Player target = CommandPlayers.resolve(sender, args[0]);
         apply(sender, target, mode);
         return true;
     }
@@ -162,12 +162,12 @@ public final class GamemodeCommand implements CommandExecutor, TabCompleter {
                 return filter(args[0], MODES);
             }
             if (args.length == 2 && sender.hasPermission(OTHERS_PERMISSION)) {
-                return PlayerNameTabComplete.onlineNames(args, 1);
+                return PlayerNameTabComplete.onlineNames(sender, args, 1);
             }
             return List.of();
         }
         if (args.length == 1 && sender.hasPermission(OTHERS_PERMISSION)) {
-            return PlayerNameTabComplete.onlineNames(args, 0);
+            return PlayerNameTabComplete.onlineNames(sender, args, 0);
         }
         return List.of();
     }

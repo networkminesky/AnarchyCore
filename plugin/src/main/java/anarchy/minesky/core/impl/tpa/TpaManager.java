@@ -483,20 +483,9 @@ public final class TpaManager {
                 error ? UiSoundMode.ERROR : UiSoundMode.SUCCESS);
     }
 
+    @Deprecated
     public static Player resolvePlayer(String name) {
-        if (name == null || name.isBlank()) {
-            return null;
-        }
-        Player exact = Bukkit.getPlayerExact(name);
-        if (exact != null) {
-            return exact;
-        }
-        for (Player online : Bukkit.getOnlinePlayers()) {
-            if (online.getName().equalsIgnoreCase(name)) {
-                return online;
-            }
-        }
-        return null;
+        return anarchy.minesky.core.command.CommandPlayers.resolve(name);
     }
 
     private static final class ActiveTeleport {

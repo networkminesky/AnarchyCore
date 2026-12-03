@@ -77,6 +77,13 @@ import anarchy.minesky.core.command.LeaderboardsCommand;
 import anarchy.minesky.core.command.OtpCommand;
 import anarchy.minesky.core.command.SeenCommand;
 import anarchy.minesky.core.command.StatsCommand;
+import anarchy.minesky.core.command.InvSeeCommand;
+import anarchy.minesky.core.command.EnderChestCommand;
+import anarchy.minesky.core.command.CommandPlayers;
+import anarchy.minesky.core.impl.playerlookup.PlayerLookup;
+import anarchy.minesky.core.impl.staffinventory.OfflinePlayerDataService;
+import anarchy.minesky.core.impl.staffinventory.PlayerDataFileLocator;
+import anarchy.minesky.core.impl.staffinventory.StaffInventoryService;
 import anarchy.minesky.core.impl.profile.PlayerProfileFlow;
 import anarchy.minesky.core.impl.profile.PlayerProfileGui;
 import anarchy.minesky.core.impl.clans.AnarchyClansQueryProvider;
@@ -184,6 +191,8 @@ public final class AnarchyCore extends JavaPlugin {
     private AnarchyClansQueryProvider clansQueryProvider;
     private PlayerPresenceRepository playerPresenceRepository;
     private PlayerPresenceTracker playerPresenceTracker;
+    private PlayerLookup playerLookup;
+    private StaffInventoryService staffInventoryService;
 
     @Override
     public void onEnable() {
@@ -263,6 +272,17 @@ public final class AnarchyCore extends JavaPlugin {
         this.playerConfigApi.register();
         this.playerDataApi = new PlayerDataAPIImpl(this, databaseManager);
         this.playerDataApi.register();
+
+        PlayerDataFileLocator playerDataFileLocator = new PlayerDataFileLocator(this);
+        this.playerLookup = new PlayerLookup(databaseManager, playerDataFileLocator);
+        CommandPlayers.bind(playerLookup);
+
+        OfflinePlayerDataService offlinePlayerDataService =
+                new OfflinePlayerDataService(this, playerDataFileLocator);
+        this.staffInventoryService = new StaffInventoryService(
+                this, messagesManager, feedbackManager, offlinePlayerDataService);
+        getServer().getPluginManager().registerEvents(
+                new StaffInventoryListener(this, staffInventoryService), this);
         this.kitCooldownStorage = new KitCooldownStorage(this, playerDataApi);
         this.kitCooldownStorage.migrateLegacyFile();
         this.friendsRepository = new FriendsRepository(databaseManager);
@@ -468,10 +488,10 @@ public final class AnarchyCore extends JavaPlugin {
         KitsCommand kitsCommand = new KitsCommand(messagesManager, kitManager);
         bind("kits", "Abre o menu de kits", List.of("kit"), kitsCommand, null);
 
-        TpaCommand tpaCommand = new TpaCommand(messagesManager, tpaManager);
+        TpaCommand tpaCommand = new TpaCommand(messagesManager, feedbackManager, tpaManager);
         bind("tpa", "Pede teleporte até um jogador", List.of(), tpaCommand, tpaCommand);
 
-        TpaHereCommand tpaHereCommand = new TpaHereCommand(messagesManager, tpaManager);
+        TpaHereCommand tpaHereCommand = new TpaHereCommand(messagesManager, feedbackManager, tpaManager);
         bind("tpaqui", "Pede para puxar um jogador até você", List.of("tpahere"), tpaHereCommand, tpaHereCommand);
 
         TpaAcceptCommand tpaAcceptCommand = new TpaAcceptCommand(messagesManager, tpaManager);
@@ -529,6 +549,14 @@ public final class AnarchyCore extends JavaPlugin {
 
         OtpCommand otpCommand = new OtpCommand(this, messagesManager, feedbackManager, playerPresenceRepository);
         bind("otp", "Teleporta até o último logout de um jogador", List.of(), otpCommand, otpCommand);
+
+        InvSeeCommand invSeeCommand = new InvSeeCommand(
+                this, messagesManager, feedbackManager, playerLookup, staffInventoryService);
+        bind("inv", "Visualiza ou edita inventário de jogadores", List.of("invsee"), invSeeCommand, invSeeCommand);
+
+        EnderChestCommand enderChestCommand = new EnderChestCommand(
+                this, messagesManager, feedbackManager, playerLookup, staffInventoryService);
+        bind("enderchest", "Abre enderchest próprio ou de outros", List.of("ec"), enderChestCommand, enderChestCommand);
 
         if (escMenuRuntime.definition().commandEnabled()) {
             EscMenuDefinition esc = escMenuRuntime.definition();

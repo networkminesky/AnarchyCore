@@ -43,6 +43,6 @@ public final class TpaAcceptCommand implements CommandExecutor, TabCompleter {
             @NotNull Command command,
             @NotNull String alias,
             @NotNull String[] args) {
-        return PlayerNameTabComplete.onlineNames(args, 0);
+        return PlayerNameTabComplete.onlineNames(sender, args, 0);
     }
 }

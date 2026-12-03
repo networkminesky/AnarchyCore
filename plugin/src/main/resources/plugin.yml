@@ -139,3 +139,18 @@ permissions:
   anarchycore.otp:
     description: Teleporta até o último logout de um jogador offline (/otp)
     default: op
+  anarchycore.invsee:
+    description: Abre o próprio inventário com /inv (somente leitura)
+    default: op
+  anarchycore.invsee.others:
+    description: Ver inventário de outros (online/offline) — edição exige anarchycore.invsee.edit
+    default: op
+  anarchycore.invsee.edit:
+    description: Permite editar inventário de outros no /inv (não incluída em .others)
+    default: op
+  anarchycore.enderchest:
+    description: Abre o próprio enderchest com /ec
+    default: op
+  anarchycore.enderchest.others:
+    description: Abre o enderchest de outros jogadores (online ou offline)
+    default: op

@@ -63,16 +63,11 @@ public final class NvCommand implements CommandExecutor, TabCompleter {
                         UiSoundMode.ERROR);
                 return true;
             }
-            target = CommandPlayers.resolve(args[0]);
-            if (target == null) {
-                feedback.send(
-                        player,
-                        messages.component("commands.player-not-found", "player", args[0]),
-                        FeedbackPriority.HIGH,
-                        true,
-                        UiSoundMode.ERROR);
+            var result = CommandPlayers.resolveOnline(sender, args[0]);
+            if (PlayerLookupMessages.sendResolutionError(sender, result, messages, feedback)) {
                 return true;
             }
+            target = CommandPlayers.resolve(sender, args[0]);
         }
 
         boolean enabled = toggleNightVision(target);
@@ -89,7 +84,7 @@ public final class NvCommand implements CommandExecutor, TabCompleter {
         if (!(sender instanceof Player player) || !player.hasPermission(OTHERS_PERMISSION)) {
             return List.of();
         }
-        return PlayerNameTabComplete.onlineNames(args, 0);
+        return PlayerNameTabComplete.onlineNames(sender, args, 0);
     }
 
     private void notify(Player executor, Player target, boolean enabled) {

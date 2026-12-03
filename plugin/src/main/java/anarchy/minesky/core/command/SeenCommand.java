@@ -77,7 +77,12 @@ public final class SeenCommand implements CommandExecutor, TabCompleter {
 
         String queryName = args[0];
         boolean vanishPerm = viewer.hasPermission(VANISH_PERMISSION);
-        Player online = CommandPlayers.resolve(queryName);
+        var onlineResult = CommandPlayers.resolveOnline(sender, queryName);
+        if (onlineResult instanceof anarchy.minesky.core.impl.playerlookup.PlayerLookupResult.Ambiguous) {
+            PlayerLookupMessages.sendResolutionError(sender, onlineResult, messages, feedback);
+            return true;
+        }
+        Player online = CommandPlayers.resolve(sender, queryName);
         if (online != null && SeenVisibility.showAsOnline(online, viewer, vanishPerm)) {
             long started = tracker.sessionStartMillis(online.getUniqueId());
             if (started <= 0) {

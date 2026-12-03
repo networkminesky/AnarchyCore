@@ -55,16 +55,11 @@ public final class PingCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
-        Player target = resolvePlayer(args[0]);
-        if (target == null) {
-            feedback.send(
-                    player,
-                    messages.component("commands.player-not-found", "player", args[0]),
-                    FeedbackPriority.HIGH,
-                    true,
-                    UiSoundMode.ERROR);
+        var result = CommandPlayers.resolveOnline(sender, args[0]);
+        if (PlayerLookupMessages.sendResolutionError(sender, result, messages, feedback)) {
             return true;
         }
+        Player target = CommandPlayers.resolve(sender, args[0]);
         showPing(player, target);
         return true;
     }
@@ -81,11 +76,7 @@ public final class PingCommand implements CommandExecutor, TabCompleter {
         if (!player.hasPermission(OTHERS_PERMISSION)) {
             return List.of();
         }
-        String prefix = args[0].toLowerCase(Locale.ROOT);
-        return Bukkit.getOnlinePlayers().stream()
-                .map(Player::getName)
-                .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix))
-                .toList();
+        return PlayerNameTabComplete.onlineNames(sender, args, 0);
     }
 
     private void showPing(Player viewer, Player target) {
@@ -99,16 +90,4 @@ public final class PingCommand implements CommandExecutor, TabCompleter {
         feedback.send(viewer, message, FeedbackPriority.NORMAL, true, UiSoundMode.SUCCESS);
     }
 
-    private static Player resolvePlayer(String name) {
-        Player exact = Bukkit.getPlayerExact(name);
-        if (exact != null) {
-            return exact;
-        }
-        for (Player online : Bukkit.getOnlinePlayers()) {
-            if (online.getName().equalsIgnoreCase(name)) {
-                return online;
-            }
-        }
-        return null;
-    }
 }

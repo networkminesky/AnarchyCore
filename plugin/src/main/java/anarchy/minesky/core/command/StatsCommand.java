@@ -81,6 +81,6 @@ public final class StatsCommand implements CommandExecutor, TabCompleter {
         if (!(sender instanceof Player player) || !player.hasPermission(OTHERS_PERMISSION)) {
             return List.of();
         }
-        return PlayerNameTabComplete.onlineNames(args, 0);
+        return PlayerNameTabComplete.onlineNames(sender, args, 0);
     }
 }

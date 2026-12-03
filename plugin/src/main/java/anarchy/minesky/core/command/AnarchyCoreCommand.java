@@ -112,7 +112,7 @@ public final class AnarchyCoreCommand implements CommandExecutor, TabCompleter {
             return options.stream().filter(o -> o.startsWith(prefix)).toList();
         }
         if (args.length >= 2 && args[0].equalsIgnoreCase("guard")) {
-            return guardCommandHandler.tabComplete(args);
+            return guardCommandHandler.tabComplete(sender, args);
         }
         if (args.length >= 2 && args[0].equalsIgnoreCase("kits")) {
             return kitsCommandHandler.tabComplete(args);

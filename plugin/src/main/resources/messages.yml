@@ -1,10 +1,35 @@
 # Mensagens do AnarchyCore (&, &#RRGGBB e MiniMessage)
 # Placeholders: {player}, {target}, {sender}, {message}, {ping}
 
+staffinventory:
+  invsee:
+    title: "&8Inv — &f{player} &7({mode})"
+    usage: "&cUso: /inv [jogador]"
+  enderchest:
+    title: "&8EC — &f{player}"
+  never-joined: "&cJogador &f{player}&c nunca entrou neste servidor."
+  target-online: "&c&f{player}&c está online — feche a sessão offline e use o modo online."
+  load-error: "&cFalha ao carregar dados de &f{player}&c."
+  session-closed-login: "&eSessão encerrada: &f{player}&e entrou no servidor."
+  mode:
+    read: "somente leitura"
+    edit: "edição"
+    read-short: "leitura"
+    edit-short: "edição"
+  status:
+    online: "Online"
+    offline: "Offline"
+  info:
+    name: "&f{player}"
+    status: "&7Status: &f{status}"
+    mode-read: "&eModo: Somente Leitura"
+    mode-edit: "&aModo: Edição"
+
 commands:
   player-only: "&cApenas jogadores podem usar este comando."
   no-permission: "&cVocê não tem permissão para fazer isso."
   player-not-found: "&cJogador &f{player}&c não encontrado."
+  player-ambiguous: "&cMúltiplos jogadores encontrados para &f{player}&c: &e{suggestions}"
   tell-usage: "&cUso: /tell <jogador> [mensagem]"
   reply-usage: "&cUso: /r <mensagem>"
   reply-no-target: "&cVocê não tem ninguém para responder."

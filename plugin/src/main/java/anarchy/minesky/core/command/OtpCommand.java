@@ -65,7 +65,7 @@ public final class OtpCommand implements CommandExecutor, TabCompleter {
         }
 
         String query = args[0];
-        Player online = CommandPlayers.resolve(query);
+        Player online = CommandPlayers.resolve(sender, query);
         if (online != null) {
             online.getScheduler().run(plugin, task -> {
                 if (!online.isOnline() || !staff.isOnline()) {

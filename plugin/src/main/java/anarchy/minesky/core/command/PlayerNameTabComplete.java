@@ -1,23 +1,29 @@
 package anarchy.minesky.core.command;
 
-import org.bukkit.Bukkit;
-import org.bukkit.entity.Player;
+import anarchy.minesky.core.impl.playerlookup.PlayerLookup;
+import org.bukkit.command.CommandSender;
 
 import java.util.List;
-import java.util.Locale;
 
 final class PlayerNameTabComplete {
 
+    private static volatile PlayerLookup lookup = new PlayerLookup(null);
+
     private PlayerNameTabComplete() {}
 
-    static List<String> onlineNames(String[] args, int argIndex) {
+    static void bind(PlayerLookup playerLookup) {
+        lookup = playerLookup;
+    }
+
+    static List<String> onlineNames(CommandSender sender, String[] args, int argIndex) {
         if (args.length != argIndex + 1) {
             return List.of();
         }
-        String prefix = args[argIndex].toLowerCase(Locale.ROOT);
-        return Bukkit.getOnlinePlayers().stream()
-                .map(Player::getName)
-                .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix))
-                .toList();
+        return lookup.tabOnlineNames(sender, args[argIndex]);
+    }
+
+    /** @deprecated use {@link #onlineNames(CommandSender, String[], int)} */
+    static List<String> onlineNames(String[] args, int argIndex) {
+        return onlineNames(null, args, argIndex);
     }
 }

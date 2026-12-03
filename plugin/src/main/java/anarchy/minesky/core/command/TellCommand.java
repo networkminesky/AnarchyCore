@@ -67,10 +67,6 @@ public final class TellCommand implements CommandExecutor, TabCompleter {
         if (args.length == 0 || args.length > 1) {
             return List.of();
         }
-        String prefix = args[0].toLowerCase(Locale.ROOT);
-        return Bukkit.getOnlinePlayers().stream()
-                .map(Player::getName)
-                .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix))
-                .toList();
+        return PlayerNameTabComplete.onlineNames(sender, args, 0);
     }
 }

@@ -56,12 +56,12 @@ public final class GuardCommandHandler {
         };
     }
 
-    public List<String> tabComplete(String[] args) {
+    public List<String> tabComplete(CommandSender sender, String[] args) {
         if (args.length == 2) {
             return filterPrefix(args[1], List.of("check", "info", "history", "fog"));
         }
         if (args.length == 3 && ("check".equalsIgnoreCase(args[1]) || "info".equalsIgnoreCase(args[1]) || "history".equalsIgnoreCase(args[1]))) {
-            return PlayerNameTabComplete.onlineNames(args, 2);
+            return PlayerNameTabComplete.onlineNames(sender, args, 2);
         }
         return List.of();
     }
@@ -82,11 +82,11 @@ public final class GuardCommandHandler {
             send(sender, messages.component("guard.check-usage"));
             return true;
         }
-        Player target = CommandPlayers.resolve(args[2]);
-        if (target == null) {
-            send(sender, messages.component("commands.player-not-found", "player", args[2]));
+        var targetResult = CommandPlayers.resolveOnline(sender, args[2]);
+        if (PlayerLookupMessages.sendResolutionError(sender, targetResult, messages, feedback)) {
             return true;
         }
+        Player target = CommandPlayers.resolve(sender, args[2]);
         if (guardManager.isChecking(target.getUniqueId())) {
             send(sender, messages.component("guard.already-checking", "player", target.getName()));
             return true;

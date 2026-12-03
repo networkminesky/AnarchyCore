@@ -1,43 +1,46 @@
 package anarchy.minesky.core.command;
 
-import org.bukkit.Bukkit;
+import anarchy.minesky.core.impl.playerlookup.PlayerLookup;
+import anarchy.minesky.core.impl.playerlookup.PlayerLookupResult;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 
 public final class CommandPlayers {
 
+    private static volatile PlayerLookup lookup = new PlayerLookup(null);
+
     private CommandPlayers() {}
 
-    public static @Nullable OfflinePlayer resolveOffline(String name) {
-        Player online = resolve(name);
-        if (online != null) {
-            return online;
-        }
-        OfflinePlayer cached = Bukkit.getOfflinePlayerIfCached(name);
-        if (cached != null && cached.hasPlayedBefore()) {
-            return cached;
-        }
-        for (OfflinePlayer offline : Bukkit.getOfflinePlayers()) {
-            String offlineName = offline.getName();
-            if (offlineName != null
-                    && offlineName.equalsIgnoreCase(name)
-                    && offline.hasPlayedBefore()) {
-                return offline;
-            }
-        }
-        return null;
+    public static void bind(PlayerLookup playerLookup) {
+        lookup = playerLookup;
+        PlayerNameTabComplete.bind(playerLookup);
     }
 
-    static Player resolve(String name) {
-        Player exact = Bukkit.getPlayerExact(name);
-        if (exact != null) {
-            return exact;
+    public static @Nullable Player resolve(CommandSender sender, String name) {
+        return lookup.findOnline(sender, name);
+    }
+
+    /** Compatível com chamadas legadas (sem filtro de vanish explícito — console vê todos). */
+    public static Player resolve(String name) {
+        return lookup.findOnline(null, name);
+    }
+
+    public static PlayerLookupResult resolveOnline(CommandSender sender, String name) {
+        return lookup.resolveOnline(sender, name);
+    }
+
+    public static @Nullable OfflinePlayer resolveOffline(String name) {
+        PlayerLookupResult result = lookup.resolveCached(null, name);
+        if (result instanceof PlayerLookupResult.Online online) {
+            return online.player();
         }
-        for (Player online : Bukkit.getOnlinePlayers()) {
-            if (online.getName().equalsIgnoreCase(name)) {
-                return online;
-            }
+        if (result instanceof PlayerLookupResult.Offline offline) {
+            return org.bukkit.Bukkit.getOfflinePlayer(offline.uuid());
+        }
+        if (result instanceof PlayerLookupResult.Ambiguous || result instanceof PlayerLookupResult.NotFound) {
+            return null;
         }
         return null;
     }

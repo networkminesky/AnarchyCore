@@ -80,11 +80,11 @@ public final class TeleportAdminCommand implements CommandExecutor, TabCompleter
                 deny(player);
                 return true;
             }
-            Player destination = CommandPlayers.resolve(args[0]);
-            if (destination == null) {
-                missing(sender, args[0]);
+            var destResult = CommandPlayers.resolveOnline(sender, args[0]);
+            if (PlayerLookupMessages.sendResolutionError(sender, destResult, messages, feedback)) {
                 return true;
             }
+            Player destination = CommandPlayers.resolve(sender, args[0]);
             if (destination.getUniqueId().equals(player.getUniqueId())) {
                 centerOnBlock(player);
                 return true;
@@ -97,16 +97,16 @@ public final class TeleportAdminCommand implements CommandExecutor, TabCompleter
             deny(sender);
             return true;
         }
-        Player traveller = CommandPlayers.resolve(args[0]);
-        if (traveller == null) {
-            missing(sender, args[0]);
+        var travellerResult = CommandPlayers.resolveOnline(sender, args[0]);
+        if (PlayerLookupMessages.sendResolutionError(sender, travellerResult, messages, feedback)) {
             return true;
         }
-        Player destination = CommandPlayers.resolve(args[1]);
-        if (destination == null) {
-            missing(sender, args[1]);
+        var destResult = CommandPlayers.resolveOnline(sender, args[1]);
+        if (PlayerLookupMessages.sendResolutionError(sender, destResult, messages, feedback)) {
             return true;
         }
+        Player traveller = CommandPlayers.resolve(sender, args[0]);
+        Player destination = CommandPlayers.resolve(sender, args[1]);
         if (traveller.getUniqueId().equals(destination.getUniqueId())) {
             reply(sender, "tp.same-player", FeedbackPriority.HIGH, UiSoundMode.ERROR);
             return true;
@@ -142,11 +142,11 @@ public final class TeleportAdminCommand implements CommandExecutor, TabCompleter
                 deny(sender);
                 return true;
             }
-            traveller = CommandPlayers.resolve(travellerName);
-            if (traveller == null) {
-                missing(sender, travellerName);
+            var travellerResult = CommandPlayers.resolveOnline(sender, travellerName);
+            if (PlayerLookupMessages.sendResolutionError(sender, travellerResult, messages, feedback)) {
                 return true;
             }
+            traveller = CommandPlayers.resolve(sender, travellerName);
         }
 
         String xToken = args[offset];
@@ -295,11 +295,11 @@ public final class TeleportAdminCommand implements CommandExecutor, TabCompleter
             reply(sender, "tphere.usage", FeedbackPriority.HIGH, UiSoundMode.ERROR);
             return true;
         }
-        Player traveller = CommandPlayers.resolve(args[0]);
-        if (traveller == null) {
-            missing(sender, args[0]);
+        var travellerResult = CommandPlayers.resolveOnline(sender, args[0]);
+        if (PlayerLookupMessages.sendResolutionError(sender, travellerResult, messages, feedback)) {
             return true;
         }
+        Player traveller = CommandPlayers.resolve(sender, args[0]);
         if (traveller.getUniqueId().equals(player.getUniqueId())) {
             reply(sender, "tphere.self", FeedbackPriority.HIGH, UiSoundMode.ERROR);
             return true;
@@ -350,7 +350,7 @@ public final class TeleportAdminCommand implements CommandExecutor, TabCompleter
             if (args.length != 1 || !sender.hasPermission(HERE_PERMISSION)) {
                 return List.of();
             }
-            return PlayerNameTabComplete.onlineNames(args, 0);
+            return PlayerNameTabComplete.onlineNames(sender, args, 0);
         }
         if (!sender.hasPermission(TP_PERMISSION) && !sender.hasPermission(OTHERS_PERMISSION)) {
             return List.of();
@@ -360,10 +360,10 @@ public final class TeleportAdminCommand implements CommandExecutor, TabCompleter
             return "~".startsWith(current) ? List.of("~") : List.of();
         }
         if (args.length == 1) {
-            return PlayerNameTabComplete.onlineNames(args, 0);
+            return PlayerNameTabComplete.onlineNames(sender, args, 0);
         }
         if (args.length == 2 && sender.hasPermission(OTHERS_PERMISSION)) {
-            return PlayerNameTabComplete.onlineNames(args, 1);
+            return PlayerNameTabComplete.onlineNames(sender, args, 1);
         }
         return List.of();
     }

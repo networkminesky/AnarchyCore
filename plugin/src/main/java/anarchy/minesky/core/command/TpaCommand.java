@@ -1,6 +1,7 @@
 package anarchy.minesky.core.command;
 
 import anarchy.minesky.core.impl.config.MessagesManager;
+import anarchy.minesky.core.impl.feedback.FeedbackManager;
 import anarchy.minesky.core.impl.tpa.TpaManager;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -15,11 +16,17 @@ import java.util.List;
 public final class TpaCommand implements CommandExecutor, TabCompleter {
 
     private final MessagesManager messages;
+    private final FeedbackManager feedback;
     private final TpaManager tpa;
 
-    public TpaCommand(MessagesManager messages, TpaManager tpa) {
+    public TpaCommand(MessagesManager messages, FeedbackManager feedback, TpaManager tpa) {
         this.messages = messages;
+        this.feedback = feedback;
         this.tpa = tpa;
+    }
+
+    private FeedbackManager feedback() {
+        return feedback;
     }
 
     @Override
@@ -36,11 +43,11 @@ public final class TpaCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage(messages.component("tpa.usage.tpa"));
             return true;
         }
-        Player target = TpaManager.resolvePlayer(args[0]);
-        if (target == null) {
-            sender.sendMessage(messages.component("commands.player-not-found", "player", args[0]));
+        var result = CommandPlayers.resolveOnline(sender, args[0]);
+        if (PlayerLookupMessages.sendResolutionError(sender, result, messages, feedback())) {
             return true;
         }
+        Player target = CommandPlayers.resolve(sender, args[0]);
         tpa.requestTpa(player, target);
         return true;
     }
@@ -51,6 +58,6 @@ public final class TpaCommand implements CommandExecutor, TabCompleter {
             @NotNull Command command,
             @NotNull String alias,
             @NotNull String[] args) {
-        return PlayerNameTabComplete.onlineNames(args, 0);
+        return PlayerNameTabComplete.onlineNames(sender, args, 0);
     }
 }
