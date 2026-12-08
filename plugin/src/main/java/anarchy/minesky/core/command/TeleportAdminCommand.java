@@ -2,6 +2,7 @@ package anarchy.minesky.core.command;
 
 import anarchy.minesky.core.api.feedback.FeedbackPriority;
 import anarchy.minesky.core.api.feedback.UiSoundMode;
+import anarchy.minesky.core.api.dialogapi.PlayerPickerDialogs;
 import anarchy.minesky.core.impl.config.MessagesManager;
 import anarchy.minesky.core.impl.feedback.FeedbackManager;
 import anarchy.minesky.core.impl.tpa.TpaManager;
@@ -57,7 +58,25 @@ public final class TeleportAdminCommand implements CommandExecutor, TabCompleter
     }
 
     private boolean tp(CommandSender sender, String[] args) {
-        if (args.length == 0 || args.length > 6) {
+        if (args.length == 0) {
+            if (sender instanceof Player player && !player.hasPermission(TP_PERMISSION)) {
+                // Sem permissão de /tp, o comando funciona como /tpa.
+                PlayerPickerDialogs.open(
+                        player,
+                        messages.component("tpa.picker.tpa-title"),
+                        TpaManager.visibleOnline(player),
+                        nick -> {
+                            Player target = CommandPlayers.resolve(nick);
+                            if (target != null) {
+                                tpa.requestTpa(player, target);
+                            }
+                        });
+                return true;
+            }
+            reply(sender, "tp.usage", FeedbackPriority.HIGH, UiSoundMode.ERROR);
+            return true;
+        }
+        if (args.length > 6) {
             reply(sender, "tp.usage", FeedbackPriority.HIGH, UiSoundMode.ERROR);
             return true;
         }
@@ -380,10 +399,6 @@ public final class TeleportAdminCommand implements CommandExecutor, TabCompleter
             return true;
         }
         return args.length >= 2 && isCoordinate(args[1]);
-    }
-
-    private void missing(CommandSender sender, String name) {
-        reply(sender, "commands.player-not-found", FeedbackPriority.HIGH, UiSoundMode.ERROR, "player", name);
     }
 
     private void deny(CommandSender sender) {

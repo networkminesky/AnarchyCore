@@ -498,11 +498,11 @@ public final class TpaManager {
                 && !Utils.isVanished(target);
     }
 
-    /** Jogador tem ao menos um pedido pendente recebido (expirados removidos antes). */
-    public boolean hasPendingRequests(Player target) {
+    /** Quantidade de pedidos pendentes recebidos (expirados removidos antes). */
+    public int pendingRequestCount(Player target) {
         purgeExpired();
         List<TpaRequest> list = incomingByTarget.get(target.getUniqueId());
-        return list != null && !list.isEmpty();
+        return list != null ? list.size() : 0;
     }
 
     /** Filtro de player picker: apenas jogadores com pedido pendente para {@code target}. */

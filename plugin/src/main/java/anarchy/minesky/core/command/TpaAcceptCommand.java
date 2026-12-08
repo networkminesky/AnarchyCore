@@ -34,8 +34,13 @@ public final class TpaAcceptCommand implements CommandExecutor, TabCompleter {
             return true;
         }
         if (args.length == 0) {
-            if (!tpa.hasPendingRequests(player)) {
+            int pending = tpa.pendingRequestCount(player);
+            if (pending == 0) {
                 player.sendMessage(messages.component("tpa.error.no-request"));
+                return true;
+            }
+            if (pending == 1) {
+                tpa.acceptRequest(player, null);
                 return true;
             }
             PlayerPickerDialogs.open(
