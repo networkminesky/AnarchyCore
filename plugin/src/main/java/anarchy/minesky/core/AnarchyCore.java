@@ -447,10 +447,10 @@ public final class AnarchyCore extends JavaPlugin {
         HealCommand healCommand = new HealCommand(messagesManager, feedbackManager);
         bind("heal", "Restaura sua vida ou a de outro jogador", List.of(), healCommand, healCommand);
 
-        TeleportAdminCommand tpCommand = new TeleportAdminCommand(this, messagesManager, feedbackManager, false);
+        TeleportAdminCommand tpCommand = new TeleportAdminCommand(this, messagesManager, feedbackManager, tpaManager, false);
         bind("tp", "Teleporta até um jogador, outro jogador ou coordenadas", List.of("teleport"), tpCommand, tpCommand);
 
-        TeleportAdminCommand tpHereCommand = new TeleportAdminCommand(this, messagesManager, feedbackManager, true);
+        TeleportAdminCommand tpHereCommand = new TeleportAdminCommand(this, messagesManager, feedbackManager, tpaManager, true);
         bind("tphere", "Puxa um jogador até você", List.of("tph"), tpHereCommand, tpHereCommand);
 
         GiveItemCommand giveItemCommand = new GiveItemCommand(messagesManager, feedbackManager);

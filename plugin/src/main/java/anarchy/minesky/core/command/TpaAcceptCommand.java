@@ -2,6 +2,7 @@ package anarchy.minesky.core.command;
 
 import anarchy.minesky.core.impl.config.MessagesManager;
 import anarchy.minesky.core.impl.tpa.TpaManager;
+import anarchy.minesky.core.api.dialogapi.PlayerPickerDialogs;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -32,8 +33,19 @@ public final class TpaAcceptCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage(messages.component("commands.player-only"));
             return true;
         }
-        String requesterName = args.length >= 1 ? args[0] : null;
-        tpa.acceptRequest(player, requesterName);
+        if (args.length == 0) {
+            if (!tpa.hasPendingRequests(player)) {
+                player.sendMessage(messages.component("tpa.error.no-request"));
+                return true;
+            }
+            PlayerPickerDialogs.open(
+                    player,
+                    messages.component("tpa.picker.accept-title"),
+                    tpa.pendingRequesterFilter(player),
+                    nick -> tpa.acceptRequest(player, nick));
+            return true;
+        }
+        tpa.acceptRequest(player, args[0]);
         return true;
     }
 

@@ -4,6 +4,7 @@ import anarchy.minesky.core.api.feedback.FeedbackPriority;
 import anarchy.minesky.core.api.feedback.UiSoundMode;
 import anarchy.minesky.core.impl.config.MessagesManager;
 import anarchy.minesky.core.impl.feedback.FeedbackManager;
+import anarchy.minesky.core.impl.tpa.TpaManager;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.command.Command;
@@ -32,12 +33,14 @@ public final class TeleportAdminCommand implements CommandExecutor, TabCompleter
     private final Plugin plugin;
     private final MessagesManager messages;
     private final FeedbackManager feedback;
+    private final TpaManager tpa;
     private final boolean here;
 
-    public TeleportAdminCommand(Plugin plugin, MessagesManager messages, FeedbackManager feedback, boolean here) {
+    public TeleportAdminCommand(Plugin plugin, MessagesManager messages, FeedbackManager feedback, TpaManager tpa, boolean here) {
         this.plugin = plugin;
         this.messages = messages;
         this.feedback = feedback;
+        this.tpa = tpa;
         this.here = here;
     }
 
@@ -76,15 +79,16 @@ public final class TeleportAdminCommand implements CommandExecutor, TabCompleter
                 reply(sender, "tp.console-needs-two", FeedbackPriority.HIGH, UiSoundMode.ERROR);
                 return true;
             }
-            if (!player.hasPermission(TP_PERMISSION)) {
-                deny(player);
-                return true;
-            }
             var destResult = CommandPlayers.resolveOnline(sender, args[0]);
             if (PlayerLookupMessages.sendResolutionError(sender, destResult, messages, feedback)) {
                 return true;
             }
             Player destination = CommandPlayers.resolve(sender, args[0]);
+            // Sem a permissão de /tp, o comando funciona como /tpa.
+            if (!player.hasPermission(TP_PERMISSION)) {
+                tpa.requestTpa(player, destination);
+                return true;
+            }
             if (destination.getUniqueId().equals(player.getUniqueId())) {
                 centerOnBlock(player);
                 return true;

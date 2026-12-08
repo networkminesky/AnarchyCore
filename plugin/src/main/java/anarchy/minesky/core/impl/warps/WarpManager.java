@@ -263,9 +263,6 @@ public final class WarpManager {
                 settings.countdownSeconds());
         activeTeleports.put(traveller.getUniqueId(), state);
 
-        notify(traveller, messages.component("warps.countdown-start",
-                "seconds", String.valueOf(settings.countdownSeconds()),
-                "warp", warpLabel), false);
         traveller.getScheduler().run(plugin, task -> scheduleCountdownTick(traveller.getUniqueId()), null);
     }
 
@@ -291,7 +288,7 @@ public final class WarpManager {
                 0.8f + (0.1f * (settings.countdownSeconds() - state.secondsLeft())));
         feedback.send(player, messages.component("warps.actionbar.countdown",
                 "seconds", String.valueOf(state.secondsLeft()),
-                "warp", state.warpLabel()), FeedbackPriority.HIGH);
+                "warp", state.warpLabel()), FeedbackPriority.HIGH, false);
 
         state.decrementSeconds();
         player.getScheduler().runDelayed(plugin, task -> scheduleCountdownTick(playerId), null, 20L);
@@ -327,7 +324,6 @@ public final class WarpManager {
         }
         if (messagePath != null) {
             notify(player, messages.component(messagePath), true);
-            feedback.send(player, messages.component("warps.actionbar.cancelled"));
         }
     }
 

@@ -6,6 +6,7 @@ import anarchy.minesky.core.api.feedback.UiSoundMode;
 import anarchy.minesky.core.impl.config.MessagesManager;
 import anarchy.minesky.core.impl.feedback.FeedbackManager;
 import anarchy.minesky.core.impl.playerprefs.PlayerPreferencesService;
+import anarchy.minesky.core.utils.Utils;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 public final class TpaManager {
 
@@ -359,7 +361,6 @@ public final class TpaManager {
                 settings.countdownSeconds());
         activeTeleports.put(traveller.getUniqueId(), state);
 
-        notify(traveller, messages.component("tpa.countdown-start", "seconds", String.valueOf(settings.countdownSeconds())), false);
         traveller.getScheduler().run(plugin, task -> scheduleCountdownTick(traveller.getUniqueId()), null);
     }
 
@@ -382,7 +383,11 @@ public final class TpaManager {
         }
 
         TpaSounds.play(player, settings.countdownTick(), 0.5f, 0.8f + (0.1f * (settings.countdownSeconds() - state.secondsLeft())));
-        feedback.send(player, messages.component("tpa.actionbar.countdown", "seconds", String.valueOf(state.secondsLeft())), FeedbackPriority.HIGH);
+        feedback.send(
+                player,
+                messages.component("tpa.actionbar.countdown", "seconds", String.valueOf(state.secondsLeft())),
+                FeedbackPriority.HIGH,
+                false);
 
         state.decrementSeconds();
         player.getScheduler().runDelayed(plugin, task -> scheduleCountdownTick(playerId), null, 20L);
@@ -417,7 +422,6 @@ public final class TpaManager {
         }
         if (messagePath != null) {
             notify(player, messages.component(messagePath), true);
-            feedback.send(player, messages.component("tpa.actionbar.cancelled"));
         }
     }
 
@@ -466,6 +470,9 @@ public final class TpaManager {
 
     /** Pedido ainda na fila do alvo (purgeExpired já rodou no fluxo de envio). */
     private static boolean hasOpenRequestFrom(List<TpaRequest> list, UUID requesterId) {
+        if (list == null) {
+            return false;
+        }
         for (TpaRequest r : list) {
             if (r.requesterId().equals(requesterId)) {
                 return true;
@@ -481,6 +488,29 @@ public final class TpaManager {
                 error ? FeedbackPriority.HIGH : FeedbackPriority.NORMAL,
                 true,
                 error ? UiSoundMode.ERROR : UiSoundMode.SUCCESS);
+    }
+
+    public static Predicate<Player> visibleOnline(Player viewer) {
+        return target -> target != null
+                && target.isOnline()
+                && !target.getUniqueId().equals(viewer.getUniqueId())
+                && viewer.canSee(target)
+                && !Utils.isVanished(target);
+    }
+
+    /** Jogador tem ao menos um pedido pendente recebido (expirados removidos antes). */
+    public boolean hasPendingRequests(Player target) {
+        purgeExpired();
+        List<TpaRequest> list = incomingByTarget.get(target.getUniqueId());
+        return list != null && !list.isEmpty();
+    }
+
+    /** Filtro de player picker: apenas jogadores com pedido pendente para {@code target}. */
+    public Predicate<Player> pendingRequesterFilter(Player target) {
+        return candidate -> candidate != null
+                && candidate.isOnline()
+                && !candidate.getUniqueId().equals(target.getUniqueId())
+                && hasOpenRequestFrom(incomingByTarget.get(target.getUniqueId()), candidate.getUniqueId());
     }
 
     @Deprecated

@@ -129,6 +129,11 @@ lore:
   line-out-of-range: "&#FF6B6BLinha &#FFFFFF{line} &#FF6B6Bnão existe nesta lore."
 
 tpa:
+  picker:
+    tpa-title: "&#FFD166Escolher jogador para TPA"
+    tpahere-title: "&#FF6B6BEscolher jogador para TPAQUI"
+    accept-title: "&#7BED9FEscolher pedido para aceitar"
+    deny-title: "&#FF6B6BEscolher pedido para negar"
   usage:
     tpa: "&#FF6B6BUso: &#FFFFFF/tpa <jogador>"
     tpahere: "&#FF6B6BUso: &#FFFFFF/tpaqui <jogador>"

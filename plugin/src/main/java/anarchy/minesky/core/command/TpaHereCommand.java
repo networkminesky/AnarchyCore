@@ -3,6 +3,7 @@ package anarchy.minesky.core.command;
 import anarchy.minesky.core.impl.config.MessagesManager;
 import anarchy.minesky.core.impl.feedback.FeedbackManager;
 import anarchy.minesky.core.impl.tpa.TpaManager;
+import anarchy.minesky.core.api.dialogapi.PlayerPickerDialogs;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -36,7 +37,16 @@ public final class TpaHereCommand implements CommandExecutor, TabCompleter {
             return true;
         }
         if (args.length == 0) {
-            sender.sendMessage(messages.component("tpa.usage.tpahere"));
+            PlayerPickerDialogs.open(
+                    player,
+                    messages.component("tpa.picker.tpahere-title"),
+                    TpaManager.visibleOnline(player),
+                    nick -> {
+                        Player target = CommandPlayers.resolve(nick);
+                        if (target != null) {
+                            tpa.requestTpaHereWithConfirm(player, target);
+                        }
+                    });
             return true;
         }
         var result = CommandPlayers.resolveOnline(sender, args[0]);

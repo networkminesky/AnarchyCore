@@ -218,12 +218,18 @@ public final class HomeManager {
                 return;
             }
             rememberHomeIds(player.getUniqueId(), homes);
-            boolean exists = homes.stream().anyMatch(h -> h.id().equals(id));
-            if (!exists && homes.size() >= limit) {
+            HomeDefinition existing = homes.stream().filter(h -> h.id().equals(id)).findFirst().orElse(null);
+            if (existing == null && homes.size() >= limit) {
                 notify(player, messages.component("homes.error.limit-reached", "limit", String.valueOf(limit)), true);
                 return;
             }
-            openDisplayNameDialog(player, id, exists ? findDisplay(homes, id) : id);
+            HomeDefinition home = new HomeDefinition(
+                    player.getUniqueId(),
+                    id,
+                    existing != null ? existing.displayName() : id,
+                    existing != null ? existing.listIcon() : settings.defaultHomeIcon(),
+                    player.getLocation());
+            persistHome(player, home, "homes.set-success");
         }, null));
     }
 
@@ -543,15 +549,6 @@ public final class HomeManager {
         }, null));
     }
 
-    private static String findDisplay(List<HomeDefinition> homes, String id) {
-        for (HomeDefinition home : homes) {
-            if (home.id().equals(id)) {
-                return home.displayName();
-            }
-        }
-        return id;
-    }
-
     static String suggestNextHomeId(List<HomeDefinition> homes, int limit) {
         Set<String> used = new HashSet<>();
         for (HomeDefinition home : homes) {
@@ -581,9 +578,6 @@ public final class HomeManager {
                 homeLabel,
                 settings.countdownSeconds());
         activeTeleports.put(traveller.getUniqueId(), state);
-        notify(traveller, messages.component("homes.countdown-start",
-                "seconds", String.valueOf(settings.countdownSeconds()),
-                "home", homeLabel), false);
         traveller.getScheduler().run(plugin, task -> scheduleCountdownTick(traveller.getUniqueId()), null);
     }
 
@@ -606,7 +600,7 @@ public final class HomeManager {
                 0.8f + (0.1f * (settings.countdownSeconds() - state.secondsLeft())));
         feedback.send(player, messages.component("homes.actionbar.countdown",
                 "seconds", String.valueOf(state.secondsLeft()),
-                "home", state.homeLabel()), FeedbackPriority.HIGH);
+                "home", state.homeLabel()), FeedbackPriority.HIGH, false);
         state.decrementSeconds();
         player.getScheduler().runDelayed(plugin, task -> scheduleCountdownTick(playerId), null, 20L);
     }
@@ -641,7 +635,6 @@ public final class HomeManager {
         }
         if (messagePath != null) {
             notify(player, messages.component(messagePath), true);
-            feedback.send(player, messages.component("homes.actionbar.cancelled"));
         }
     }
 
