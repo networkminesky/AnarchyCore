@@ -7,6 +7,8 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 
+import java.util.UUID;
+
 public final class GuardJoinListener implements Listener {
 
     private final GuardManager guardManager;
@@ -15,16 +17,17 @@ public final class GuardJoinListener implements Listener {
         this.guardManager = guardManager;
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.LOWEST)
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         guardManager.snapshots().refreshFromPlayer(player);
         guardManager.scheduleJoinCheck(player);
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
-        guardManager.snapshots().remove(event.getPlayer().getUniqueId());
-        guardManager.shutdownPartial(event.getPlayer().getUniqueId());
+        UUID uuid = event.getPlayer().getUniqueId();
+        guardManager.snapshots().remove(uuid);
+        guardManager.onPlayerQuit(uuid);
     }
 }

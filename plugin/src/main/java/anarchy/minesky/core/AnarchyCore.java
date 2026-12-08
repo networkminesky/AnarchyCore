@@ -365,6 +365,7 @@ public final class AnarchyCore extends JavaPlugin {
             PacketEvents.getAPI().getEventManager().registerListener(guardPacketListener);
         }
         getServer().getPluginManager().registerEvents(new GuardJoinListener(guardManager), this);
+        referralManager.bindGuardManager(guardManager);
         this.fogSettings = new FogSettings(this);
         this.fogOfWar = new FogOfWarManager(this, fogSettings, locatorManager);
         this.fogOfWar.start();

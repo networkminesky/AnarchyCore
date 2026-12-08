@@ -371,6 +371,20 @@ public final class DatabaseManager {
                             """);
                 } catch (SQLException ignored) {
                 }
+                try {
+                    statement.execute("""
+                            ALTER TABLE ac_player_identity
+                            ADD COLUMN discovery_source VARCHAR(32) NULL
+                            """);
+                } catch (SQLException ignored) {
+                }
+                try {
+                    statement.execute("""
+                            ALTER TABLE ac_player_identity
+                            ADD COLUMN discovery_recorded_at BIGINT NULL
+                            """);
+                } catch (SQLException ignored) {
+                }
                 statement.execute("""
                         CREATE TABLE IF NOT EXISTS ac_player_stats (
                           uuid CHAR(36) NOT NULL PRIMARY KEY,

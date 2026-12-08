@@ -8,7 +8,10 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+
 import java.lang.reflect.Proxy;
+import java.util.function.Consumer;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.UUID;
@@ -57,16 +60,22 @@ public final class ReferralFixtures {
     }
 
     static Player player(UUID uuid, InetAddress address) {
+        return player(uuid, address, "tester");
+    }
+
+    static Player player(UUID uuid, InetAddress address, String name) {
         InetSocketAddress socket = address == null ? null : new InetSocketAddress(address, 25565);
+        Object scheduler = immediateScheduler();
         return (Player) Proxy.newProxyInstance(
                 Player.class.getClassLoader(),
                 new Class<?>[] {Player.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "getUniqueId" -> uuid;
                     case "getAddress" -> socket;
-                    case "getName" -> "tester";
+                    case "getName" -> name;
                     case "isOnline" -> true;
                     case "isBanned" -> false;
+                    case "getScheduler" -> scheduler;
                     case "toString" -> uuid.toString();
                     case "hashCode" -> uuid.hashCode();
                     case "equals" -> args != null && args.length == 1 && proxy == args[0];
@@ -88,6 +97,53 @@ public final class ReferralFixtures {
                     }
                 });
     }
+
+  private static Object immediateScheduler() {
+    return Proxy.newProxyInstance(
+        ReferralFixtures.class.getClassLoader(),
+        new Class<?>[] {io.papermc.paper.threadedregions.scheduler.EntityScheduler.class},
+        (proxy, method, args) -> {
+          if (("run".equals(method.getName()) || "runDelayed".equals(method.getName())) && args != null) {
+            executeScheduledWork(args);
+            if (ScheduledTask.class.isAssignableFrom(method.getReturnType())) {
+              return cancelledScheduledTaskProxy();
+            }
+            return null;
+          }
+          Class<?> type = method.getReturnType();
+          if (type == boolean.class) {
+            return false;
+          }
+          return null;
+        });
+  }
+
+  private static void executeScheduledWork(Object[] args) {
+    for (Object arg : args) {
+      if (arg instanceof Runnable runnable) {
+        runnable.run();
+        return;
+      }
+      if (arg instanceof Consumer<?> consumer) {
+        @SuppressWarnings("unchecked")
+        Consumer<Object> typed = (Consumer<Object>) consumer;
+        typed.accept(null);
+        return;
+      }
+    }
+  }
+
+  private static Object cancelledScheduledTaskProxy() {
+    return Proxy.newProxyInstance(
+        ReferralFixtures.class.getClassLoader(),
+        new Class<?>[] {ScheduledTask.class},
+        (taskProxy, taskMethod, taskArgs) -> {
+          if ("isCancelled".equals(taskMethod.getName())) {
+            return false;
+          }
+          return null;
+        });
+  }
 
     static final class FakeEconomy implements FragmentEconomyProvider {
         private final AtomicInteger deposits = new AtomicInteger();

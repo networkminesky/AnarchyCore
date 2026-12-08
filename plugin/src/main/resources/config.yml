@@ -195,14 +195,37 @@ referral:
       - MERDA
   first-join-dialog:
     enabled: true
-    # Espera o cliente Java/Bedrock terminar de carregar. Folia: player.getScheduler().runDelayed.
-    delay-ticks: 30
-    title: "&#7BED9FConvite"
-    body: "&7Se alguém te convidou, digite o código abaixo. Você também pode usar &f/convite usar <codigo>&7 dentro do prazo."
-    input-label: "&fCódigo de convite"
-    input-placeholder: "CODIGO"
-    confirm-button: "&#7BED9FResgatar"
-    skip-button: "&7Não tenho código"
+    # Logs de diagnóstico do fluxo de boas-vindas no console ([Referral] Welcome ...).
+    debug: false
+    # Após o GUARD liberar, espera o cliente carregar (Folia: player.getScheduler().runDelayed).
+    delay-ticks: 40
+    origin:
+      title: "&aBem-vindo ao MineSky!"
+      body-line-1: "&fFicamos felizes em ter você aqui."
+      body-line-2: "&7Como você encontrou o servidor?"
+      invite-code-button: "&eTenho um código de convite"
+      skip-button: "&7Pular"
+      options:
+        - id: youtube
+          label: "&fYouTube"
+        - id: tiktok
+          label: "&fTikTok"
+        - id: instagram
+          label: "&fInstagram"
+        - id: friend
+          label: "&fIndicação de amigo"
+        - id: server_list
+          label: "&fLista de servidores"
+        - id: other
+          label: "&fOutro"
+    invite:
+      title: "&aCódigo de convite"
+      body: "&7Se alguém te convidou, digite o código abaixo. Você também pode usar &f/convite usar <código>&7 dentro do prazo."
+      body-friend: "&7Digite o código do seu amigo abaixo."
+      input-label: "&fCódigo de convite"
+      input-placeholder: "Código"
+      confirm-button: "&aResgatar"
+      skip-button: "&7Não tenho código"
   qualification:
     # Prazo para sair de PENDING. Depois disso vira EXPIRED, sem pagamento.
     deadline-days: 7

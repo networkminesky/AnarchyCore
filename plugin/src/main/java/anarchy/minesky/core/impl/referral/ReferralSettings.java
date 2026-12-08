@@ -3,6 +3,7 @@ package anarchy.minesky.core.impl.referral;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.plugin.Plugin;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.regex.Pattern;
@@ -38,13 +39,21 @@ public final class ReferralSettings {
     private String customCodePermission;
     private ReferralCustomCodeRules customCodeRules;
     private boolean welcomeDialogEnabled;
+    private boolean welcomeDialogDebug;
     private long welcomeDialogDelayTicks;
-    private String welcomeTitle;
-    private String welcomeBody;
-    private String welcomeInputLabel;
-    private String welcomeInputPlaceholder;
-    private String welcomeConfirm;
-    private String welcomeSkip;
+    private String originTitle;
+    private String originBodyLine1;
+    private String originBodyLine2;
+    private List<ReferralDiscoveryOption> discoveryOptions;
+    private String originInviteCodeButton;
+    private String originSkipButton;
+    private String inviteStepTitle;
+    private String inviteStepBody;
+    private String inviteStepBodyFriend;
+    private String inviteStepInputLabel;
+    private String inviteStepInputPlaceholder;
+    private String inviteStepConfirm;
+    private String inviteStepSkip;
 
     public ReferralSettings(Plugin plugin) {
         this.plugin = plugin;
@@ -89,20 +98,68 @@ public final class ReferralSettings {
                 : permission.trim();
         customCodeRules = loadCustomCodeRules(config);
         welcomeDialogEnabled = config.getBoolean("referral.first-join-dialog.enabled", true);
-        int delay = config.getInt("referral.first-join-dialog.delay-ticks", 30);
+        welcomeDialogDebug = config.getBoolean(
+                "referral.first-join-dialog.debug",
+                config.getBoolean("debug", false));
+        int delay = config.getInt("referral.first-join-dialog.delay-ticks", 40);
         if (delay < 1) {
             delay = 1;
         } else if (delay > 1200) {
             delay = 1200;
         }
         welcomeDialogDelayTicks = delay;
-        welcomeTitle = text(config, "referral.first-join-dialog.title", "&#7BED9FConvite");
-        welcomeBody = text(config, "referral.first-join-dialog.body",
-                "&7Se alguém te convidou, digite o código abaixo. Você também pode usar &f/convite usar <codigo>&7 dentro do prazo.");
-        welcomeInputLabel = text(config, "referral.first-join-dialog.input-label", "&fCódigo de convite");
-        welcomeInputPlaceholder = text(config, "referral.first-join-dialog.input-placeholder", "CODIGO");
-        welcomeConfirm = text(config, "referral.first-join-dialog.confirm-button", "&#7BED9FResgatar");
-        welcomeSkip = text(config, "referral.first-join-dialog.skip-button", "&7Não tenho código");
+        originTitle = text(config, "referral.first-join-dialog.origin.title", "&aBem-vindo ao MineSky!");
+        originBodyLine1 = text(config, "referral.first-join-dialog.origin.body-line-1",
+                "&fFicamos felizes em ter você aqui.");
+        originBodyLine2 = text(config, "referral.first-join-dialog.origin.body-line-2",
+                "&7Como você encontrou o servidor?");
+        originInviteCodeButton = text(config, "referral.first-join-dialog.origin.invite-code-button",
+                "&eTenho um código de convite");
+        originSkipButton = text(config, "referral.first-join-dialog.origin.skip-button", "&7Pular");
+        discoveryOptions = loadDiscoveryOptions(config);
+        String legacyInviteTitle = text(config, "referral.first-join-dialog.title", "&aCódigo de convite");
+        String legacyInviteBody = text(config, "referral.first-join-dialog.body",
+                "&7Se alguém te convidou, digite o código abaixo. Você também pode usar &f/convite usar <código>&7 dentro do prazo.");
+        inviteStepTitle = text(config, "referral.first-join-dialog.invite.title", legacyInviteTitle);
+        inviteStepBody = text(config, "referral.first-join-dialog.invite.body", legacyInviteBody);
+        inviteStepBodyFriend = text(config, "referral.first-join-dialog.invite.body-friend",
+                "&7Digite o código do seu amigo abaixo.");
+        inviteStepInputLabel = text(config, "referral.first-join-dialog.invite.input-label",
+                text(config, "referral.first-join-dialog.input-label", "&fCódigo de convite"));
+        inviteStepInputPlaceholder = text(config, "referral.first-join-dialog.invite.input-placeholder",
+                text(config, "referral.first-join-dialog.input-placeholder", "Código"));
+        inviteStepConfirm = text(config, "referral.first-join-dialog.invite.confirm-button",
+                text(config, "referral.first-join-dialog.confirm-button", "&aResgatar"));
+        inviteStepSkip = text(config, "referral.first-join-dialog.invite.skip-button",
+                text(config, "referral.first-join-dialog.skip-button", "&7Não tenho código"));
+    }
+
+    private List<ReferralDiscoveryOption> loadDiscoveryOptions(FileConfiguration config) {
+        List<ReferralDiscoveryOption> options = new ArrayList<>();
+        if (config.isConfigurationSection("referral.first-join-dialog.origin")) {
+            List<?> raw = config.getList("referral.first-join-dialog.origin.options");
+            if (raw != null) {
+                for (Object entry : raw) {
+                    if (entry instanceof java.util.Map<?, ?> map) {
+                        Object id = map.get("id");
+                        Object label = map.get("label");
+                        if (id != null && label != null && !String.valueOf(id).isBlank()) {
+                            options.add(new ReferralDiscoveryOption(String.valueOf(id), String.valueOf(label)));
+                        }
+                    }
+                }
+            }
+        }
+        if (!options.isEmpty()) {
+            return List.copyOf(options);
+        }
+        return List.of(
+                new ReferralDiscoveryOption("youtube", "&fYouTube"),
+                new ReferralDiscoveryOption("tiktok", "&fTikTok"),
+                new ReferralDiscoveryOption("instagram", "&fInstagram"),
+                new ReferralDiscoveryOption("friend", "&fIndicação de amigo"),
+                new ReferralDiscoveryOption("server_list", "&fLista de servidores"),
+                new ReferralDiscoveryOption("other", "&fOutro"));
     }
 
     private ReferralCustomCodeRules loadCustomCodeRules(FileConfiguration config) {
@@ -254,31 +311,63 @@ public final class ReferralSettings {
         return welcomeDialogEnabled;
     }
 
+    public boolean welcomeDialogDebug() {
+        return welcomeDialogDebug;
+    }
+
     public long welcomeDialogDelayTicks() {
         return welcomeDialogDelayTicks;
     }
 
-    public String welcomeTitle() {
-        return welcomeTitle;
+    public String originTitle() {
+        return originTitle;
     }
 
-    public String welcomeBody() {
-        return welcomeBody;
+    public String originBodyLine1() {
+        return originBodyLine1;
     }
 
-    public String welcomeInputLabel() {
-        return welcomeInputLabel;
+    public String originBodyLine2() {
+        return originBodyLine2;
     }
 
-    public String welcomeInputPlaceholder() {
-        return welcomeInputPlaceholder;
+    public List<ReferralDiscoveryOption> discoveryOptions() {
+        return discoveryOptions;
     }
 
-    public String welcomeConfirm() {
-        return welcomeConfirm;
+    public String originInviteCodeButton() {
+        return originInviteCodeButton;
     }
 
-    public String welcomeSkip() {
-        return welcomeSkip;
+    public String originSkipButton() {
+        return originSkipButton;
+    }
+
+    public String inviteStepTitle() {
+        return inviteStepTitle;
+    }
+
+    public String inviteStepBody() {
+        return inviteStepBody;
+    }
+
+    public String inviteStepBodyFriend() {
+        return inviteStepBodyFriend;
+    }
+
+    public String inviteStepInputLabel() {
+        return inviteStepInputLabel;
+    }
+
+    public String inviteStepInputPlaceholder() {
+        return inviteStepInputPlaceholder;
+    }
+
+    public String inviteStepConfirm() {
+        return inviteStepConfirm;
+    }
+
+    public String inviteStepSkip() {
+        return inviteStepSkip;
     }
 }

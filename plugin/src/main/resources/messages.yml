@@ -517,8 +517,9 @@ referral:
     limit: "&cVocê atingiu o limite de trocas de código."
     blocked: "&cVocê está bloqueado no sistema de convites."
   dialog:
-    skipped: "&7Tudo bem. Se conseguir um código, use &f/convite usar <codigo>&7 dentro do prazo."
-    empty: "&cDigite um código ou use &f/convite usar <codigo>&7 dentro do prazo."
+    origin-skipped: "&7Você pode resgatar um código depois com &f/convite usar <código>&7."
+    skipped: "&7Você pode usar um código depois com &f/convite usar <código>&7."
+    empty: "&cDigite um código ou use &f/convite usar <código>&7."
   admin:
     inspect:
       header: "&6Convites — &f{player}"

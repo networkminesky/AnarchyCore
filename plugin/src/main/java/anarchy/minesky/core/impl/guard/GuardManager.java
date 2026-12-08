@@ -37,6 +37,7 @@ public final class GuardManager {
     private final GuardRepository repository;
     private final GuardPlayerSnapshot snapshots;
     private final Map<UUID, GuardSession> sessions = new ConcurrentHashMap<>();
+    private final GuardJoinVerificationGate welcomeGate;
 
     public GuardManager(
             Plugin plugin,
@@ -47,6 +48,8 @@ public final class GuardManager {
         this.settings = settings;
         this.repository = repository;
         this.snapshots = snapshots;
+        this.welcomeGate = new GuardJoinVerificationGate(plugin);
+        this.welcomeGate.setActiveSessionCheck(sessions::containsKey);
     }
 
     public GuardSettings settings() {
@@ -82,18 +85,62 @@ public final class GuardManager {
     }
 
     public void scheduleJoinCheck(Player player) {
-        if (shouldSkip(player)) {
+        if (player == null) {
             return;
         }
+        UUID uuid = player.getUniqueId();
+        welcomeGate.setDebugLogging(settings.debugConsole());
+        if (shouldSkip(player)) {
+            welcomeGate.prepareJoin(player, false);
+            return;
+        }
+        welcomeGate.prepareJoin(player, true);
+        long safetyDelay = settings.joinDelayTicks() + settings.responseTimeoutTicks() + 60L;
+        welcomeGate.scheduleSafetyRelease(player, safetyDelay, () -> sessions.remove(uuid));
         player.getScheduler().runDelayed(
                 plugin,
                 task -> {
-                    if (player.isOnline()) {
-                        startCheck(player, "join");
+                    if (!player.isOnline()) {
+                        welcomeGate.clear(uuid);
+                        return;
+                    }
+                    if (shouldSkip(player)) {
+                        welcomeGate.prepareJoin(player, false);
+                        return;
+                    }
+                    if (!startCheck(player, "join")) {
+                        welcomeGate.markCompleted(uuid, player.getName(), "join check not started");
                     }
                 },
                 null,
                 settings.joinDelayTicks());
+    }
+
+    public void setWelcomeGateDebug(boolean debugLogging) {
+        welcomeGate.setDebugLogging(debugLogging);
+    }
+
+    public boolean isWelcomeReleased(UUID uuid) {
+        return welcomeGate.isWelcomeReleased(uuid);
+    }
+
+    /**
+     * {@code true} enquanto o GUARD ainda não concluiu (agendado, em andamento ou sessão ativa).
+     * Diálogos sensíveis a {@code CloseWindow} devem esperar {@link #runWhenWelcomeAllowed(Player, Runnable)}.
+     */
+    public boolean blocksWelcomeDialog(UUID uuid) {
+        return welcomeGate.blocksWelcomeDialog(uuid);
+    }
+
+    public String welcomeGateStateLabel(UUID uuid) {
+        return welcomeGate.stateLabel(uuid);
+    }
+
+    /**
+     * Executa {@code action} na thread do jogador quando o GUARD não bloqueia mais o welcome.
+     */
+    public void runWhenWelcomeAllowed(Player player, Runnable action) {
+        welcomeGate.runWhenWelcomeAllowed(player, action);
     }
 
     public boolean startCheck(Player player, String trigger) {
@@ -138,6 +185,7 @@ public final class GuardManager {
         }
 
         sessions.put(uuid, session);
+        welcomeGate.markInProgress(uuid, player.getName(), "startCheck " + trigger);
         debug(player, "Iniciando check (" + trigger + ") batches=" + chunks.size() + " probes=" + enabledProbes.size());
         sendCurrentBatch(player, session);
         scheduleTimeout(player, session);
@@ -193,6 +241,12 @@ public final class GuardManager {
 
         if (settings.instantPacketBurst()) {
             sendInstantSignBurst(user, pos, batch.probes(), signState, airState);
+            session.advanceBatch();
+            if (session.hasMoreBatches()) {
+                sendCurrentBatch(player, session);
+                return;
+            }
+            finishSession(player, session, session.detected(), "verificação concluída (instant)", true);
             return;
         }
 
@@ -429,7 +483,9 @@ public final class GuardManager {
 
     private void finishSession(
             Player player, GuardSession session, List<GuardProbe> detected, String detail, boolean applyPunishments) {
-        sessions.remove(player.getUniqueId());
+        UUID uuid = player.getUniqueId();
+        sessions.remove(uuid);
+        welcomeGate.markCompleted(uuid, player.getName(), detail);
 
         List<String> detectedNames = detected.stream().map(GuardProbe::displayName).toList();
         boolean passed = detected.isEmpty() && applyPunishments;
@@ -512,10 +568,17 @@ public final class GuardManager {
 
     public void shutdown() {
         sessions.clear();
+        welcomeGate.shutdown();
     }
 
     public void shutdownPartial(UUID uuid) {
         sessions.remove(uuid);
+        welcomeGate.clear(uuid);
+    }
+
+    public void onPlayerQuit(UUID uuid) {
+        sessions.remove(uuid);
+        welcomeGate.clear(uuid);
     }
 
     public boolean isChecking(UUID uuid) {

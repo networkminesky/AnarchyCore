@@ -1,9 +1,12 @@
 package anarchy.minesky.core.impl.referral;
 
-import anarchy.minesky.core.impl.config.MessagesManager;
-import anarchy.minesky.core.impl.feedback.FeedbackManager;
+import anarchy.minesky.core.api.feedback.FeedbackAPI;
 import anarchy.minesky.core.api.feedback.FeedbackPriority;
 import anarchy.minesky.core.api.feedback.UiSoundMode;
+import anarchy.minesky.core.api.sounds.UiSoundsAPI;
+import anarchy.minesky.core.impl.config.MessagesManager;
+import anarchy.minesky.core.impl.feedback.FeedbackManager;
+import anarchy.minesky.core.impl.guard.GuardManager;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
@@ -34,6 +37,7 @@ public final class ReferralManager {
     private ReferralCodeGenerator codeGenerator;
     private final MessagesManager messages;
     private final FeedbackManager feedback;
+    private volatile GuardManager guardManager;
     private final Map<UUID, Long> lastRedeemAttempt = new ConcurrentHashMap<>();
     private final Map<UUID, Object> redeemLocks = new ConcurrentHashMap<>();
     private final Map<UUID, Object> customCodeLocks = new ConcurrentHashMap<>();
@@ -66,6 +70,24 @@ public final class ReferralManager {
         this.messages = messages;
         this.feedback = feedback;
         qualification.setOnTick(this::tryQualify);
+    }
+
+    public void bindGuardManager(GuardManager guardManager) {
+        this.guardManager = guardManager;
+        syncWelcomeGateDebug();
+    }
+
+    private void syncWelcomeGateDebug() {
+        if (guardManager == null) {
+            return;
+        }
+        boolean debug = settings.welcomeDialogDebug()
+                || guardManager.settings().debugConsole();
+        guardManager.setWelcomeGateDebug(debug);
+    }
+
+    Plugin plugin() {
+        return plugin;
     }
 
     public boolean isEnabled() {
@@ -315,63 +337,233 @@ public final class ReferralManager {
     }
 
     public void sendWelcomeSkipped(Player player) {
-        sendText(player, "referral.dialog.skipped",
-                "&7Tudo bem. Se conseguir um código, use &f/convite usar <codigo>&7 dentro do prazo.",
-                UiSoundMode.NONE);
+        deliver(player, () -> FeedbackAPI.display(
+                player,
+                messages.componentOr(
+                        "referral.dialog.skipped",
+                        "&7Você pode usar um código depois com &f/convite usar <código>&7.")));
     }
 
     public void sendWelcomeEmpty(Player player) {
-        sendText(player, "referral.dialog.empty",
-                "&cDigite um código ou use &f/convite usar <codigo>&7 dentro do prazo.",
-                UiSoundMode.ERROR);
+        deliver(player, () -> {
+            UiSoundsAPI.error(player);
+            FeedbackAPI.display(
+                    player,
+                    messages.componentOr(
+                            "referral.dialog.empty",
+                            "&cDigite um código ou use &f/convite usar <código>&7."),
+                    FeedbackPriority.HIGH);
+        });
+    }
+
+    public void saveDiscoverySourceAsync(UUID playerUuid, String sourceId) {
+        identity.saveDiscoverySourceAsync(playerUuid, sourceId).exceptionally(error -> {
+            plugin.getLogger().log(Level.SEVERE, "[Referral] Falha ao gravar origem de descoberta", error);
+            return null;
+        });
+    }
+
+    public void openWelcomeOriginStep(Player player) {
+        if (player == null || !player.isOnline()) {
+            return;
+        }
+        try {
+            welcomeDebug(player, "abrindo ReferralWelcomeOriginDialog");
+            ReferralWelcomeOriginDialog.open(player, settings, this, messages);
+        } catch (Throwable error) {
+            plugin.getLogger().log(
+                    Level.SEVERE,
+                    "[Referral] Falha ao exibir o diálogo de boas-vindas para " + player.getName(),
+                    error);
+        }
+    }
+
+    public void openWelcomeInviteStep(Player player, ReferralWelcomeInviteContext context) {
+        if (player == null || !player.isOnline()) {
+            return;
+        }
+        ReferralWelcomeDialog.open(player, settings, this, context);
     }
 
     private void scheduleWelcomeDialog(Player player) {
-        if (!settings.welcomeDialogEnabled() || !isEnabled()) {
+        if (!settings.welcomeDialogEnabled()) {
+            welcomeDebug(player, "não agendado: first-join-dialog desativado");
+            return;
+        }
+        if (!isEnabled()) {
+            welcomeDebug(player, "não agendado: referral desativado ou banco indisponível");
             return;
         }
         if (!player.hasPermission(PERMISSION)) {
+            welcomeDebug(player, "não agendado: sem permissão " + PERMISSION);
             return;
         }
         if (player.hasPlayedBefore()) {
+            welcomeDebug(player, "não agendado: hasPlayedBefore=true");
             return;
         }
         UUID uuid = player.getUniqueId();
         if (!welcomePending.add(uuid)) {
+            welcomeDebug(player, "não agendado: fluxo de boas-vindas já em andamento");
             return;
         }
+        syncWelcomeGateDebug();
+        welcomeDebug(player, "agendando consulta de elegibilidade (guard="
+                + guardStateLabel(uuid)
+                + ", blocking="
+                + guardBlocksWelcome(uuid)
+                + ", released="
+                + guardWelcomeReleased(uuid)
+                + ")");
         repository.loadWelcomeGateAsync(uuid).thenAccept(gate -> player.getScheduler().run(plugin, task -> {
             if (!plugin.isEnabled() || !player.isOnline() || !welcomePending.contains(uuid)) {
                 welcomePending.remove(uuid);
                 return;
             }
-            boolean open = gate != null && ReferralWelcomePolicy.shouldOpen(
-                    true,
-                    settings.welcomeDialogEnabled(),
-                    !player.hasPlayedBefore(),
-                    player.hasPermission(PERMISSION),
-                    gate.seen(),
-                    gate.redeemed(),
-                    gate.blocked());
-            if (!open) {
+            String skipReason = welcomeSkipReason(player, gate);
+            if (skipReason != null) {
                 welcomePending.remove(uuid);
+                welcomeDebug(player, "não agendado: " + skipReason);
                 return;
             }
             long delay = Math.max(1L, settings.welcomeDialogDelayTicks());
-            player.getScheduler().runDelayed(plugin, later -> {
-                if (!welcomePending.remove(uuid)) {
-                    return;
-                }
-                if (!plugin.isEnabled() || !player.isOnline() || player.hasPlayedBefore()) {
-                    return;
-                }
-                ReferralWelcomeDialog.open(player, settings, this);
-            }, null, delay);
+            Runnable openAfterDelay = () -> {
+                welcomeDebug(player, "welcome gate released (state="
+                        + guardStateLabel(uuid)
+                        + ") — agendando diálogo em "
+                        + delay
+                        + " tick(s)");
+                player.getScheduler().runDelayed(
+                        plugin,
+                        later -> openWelcomeIfReady(player, uuid),
+                        null,
+                        delay);
+            };
+            waitForGuardThen(player, openAfterDelay);
         }, null)).exceptionally(error -> {
             welcomePending.remove(uuid);
             plugin.getLogger().log(Level.SEVERE, "[Referral] Falha ao consultar o diálogo de primeiro login", error);
             return null;
         });
+    }
+
+    private void openWelcomeIfReady(Player player, UUID uuid) {
+        if (!welcomePending.contains(uuid)) {
+            return;
+        }
+        if (!plugin.isEnabled() || !player.isOnline()) {
+            welcomePending.remove(uuid);
+            welcomeDebug(player, "abertura cancelada: plugin desligado ou jogador offline");
+            return;
+        }
+        if (player.hasPlayedBefore()) {
+            welcomePending.remove(uuid);
+            welcomeDebug(player, "abertura cancelada: hasPlayedBefore=true");
+            return;
+        }
+        if (guardBlocksWelcome(uuid)) {
+            welcomeDebug(player, "aguardando GuardJoinVerificationGate (state=" + guardStateLabel(uuid) + ")");
+            waitForGuardThen(player, () -> openWelcomeIfReady(player, uuid));
+            return;
+        }
+        repository.loadWelcomeGateAsync(uuid).thenAccept(gate -> player.getScheduler().run(plugin, task -> {
+            if (!plugin.isEnabled() || !player.isOnline()) {
+                welcomePending.remove(uuid);
+                return;
+            }
+            String skipReason = welcomeSkipReason(player, gate);
+            if (skipReason != null) {
+                welcomePending.remove(uuid);
+                welcomeDebug(player, "abertura cancelada: " + skipReason);
+                return;
+            }
+            if (guardBlocksWelcome(uuid)) {
+                welcomeDebug(player, "revalidação: guard ainda bloqueando (state=" + guardStateLabel(uuid) + ")");
+                waitForGuardThen(player, () -> openWelcomeIfReady(player, uuid));
+                return;
+            }
+            welcomePending.remove(uuid);
+            openWelcomeOriginStep(player);
+        }, null)).exceptionally(error -> {
+            welcomePending.remove(uuid);
+            plugin.getLogger().log(Level.SEVERE, "[Referral] Falha ao revalidar o diálogo de primeiro login", error);
+            return null;
+        });
+    }
+
+    private void waitForGuardThen(Player player, Runnable action) {
+        if (guardManager == null) {
+            player.getScheduler().run(plugin, task -> action.run(), null);
+            return;
+        }
+        guardManager.runWhenWelcomeAllowed(player, action);
+    }
+
+    private String welcomeSkipReason(Player player, ReferralWelcomeGate gate) {
+        if (gate == null) {
+            return "welcome gate indisponível (banco inativo)";
+        }
+        if (!isEnabled()) {
+            return "referral desativado ou banco indisponível";
+        }
+        if (!settings.welcomeDialogEnabled()) {
+            return "first-join-dialog desativado";
+        }
+        if (player.hasPlayedBefore()) {
+            return "hasPlayedBefore=true";
+        }
+        if (!player.hasPermission(PERMISSION)) {
+            return "sem permissão " + PERMISSION;
+        }
+        if (gate.seen()) {
+            return "diálogo já visto em ac_player_identity";
+        }
+        if (gate.redeemed()) {
+            return "jogador já resgatou um convite";
+        }
+        if (gate.blocked()) {
+            return "jogador bloqueado no sistema de convites";
+        }
+        if (!isWelcomeEligible(player, gate)) {
+            return "ReferralWelcomePolicy negou abertura";
+        }
+        return null;
+    }
+
+    private void welcomeDebug(Player player, String message) {
+        if (!settings.welcomeDialogDebug() || player == null) {
+            return;
+        }
+        plugin.getLogger().info("[Referral] Welcome " + player.getName() + ": " + message);
+    }
+
+    private String guardStateLabel(UUID uuid) {
+        if (guardManager == null) {
+            return "guard-unbound";
+        }
+        return guardManager.welcomeGateStateLabel(uuid);
+    }
+
+    private boolean guardWelcomeReleased(UUID uuid) {
+        if (guardManager == null) {
+            return true;
+        }
+        return guardManager.isWelcomeReleased(uuid);
+    }
+
+    private boolean isWelcomeEligible(Player player, ReferralWelcomeGate gate) {
+        return gate != null && ReferralWelcomePolicy.shouldOpen(
+                isEnabled(),
+                settings.welcomeDialogEnabled(),
+                !player.hasPlayedBefore(),
+                player.hasPermission(PERMISSION),
+                gate.seen(),
+                gate.redeemed(),
+                gate.blocked());
+    }
+
+    private boolean guardBlocksWelcome(UUID uuid) {
+        return guardManager != null && guardManager.blocksWelcomeDialog(uuid);
     }
 
     public void redeemCode(Player invitee, String rawCode) {
@@ -666,6 +858,7 @@ public final class ReferralManager {
     public void reload() {
         settings.reload();
         codeGenerator = new ReferralCodeGenerator(settings.codeCharset(), settings.codeLength());
+        syncWelcomeGateDebug();
     }
 
     private UUID resolvePlayer(String targetName) {
