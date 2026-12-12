@@ -4,7 +4,7 @@
 # Seção flows.* vale para /menu e diálogos em runtime (recomendado reiniciar após mudanças nos botões).
 
 pause:
-  label: "&fConfigurações"
+  label: "&fMenu MineSky"
   sprite: end_crystal
 
 hub:
