@@ -185,7 +185,12 @@ public final class GuardManager {
         }
 
         sessions.put(uuid, session);
-        welcomeGate.markInProgress(uuid, player.getName(), "startCheck " + trigger);
+        String gateReason = "startCheck " + trigger;
+        if (trigger.startsWith("manual:")) {
+            welcomeGate.beginRecheck(uuid, player.getName(), gateReason);
+        } else {
+            welcomeGate.markInProgress(uuid, player.getName(), gateReason);
+        }
         debug(player, "Iniciando check (" + trigger + ") batches=" + chunks.size() + " probes=" + enabledProbes.size());
         sendCurrentBatch(player, session);
         scheduleTimeout(player, session);
@@ -241,12 +246,6 @@ public final class GuardManager {
 
         if (settings.instantPacketBurst()) {
             sendInstantSignBurst(user, pos, batch.probes(), signState, airState);
-            session.advanceBatch();
-            if (session.hasMoreBatches()) {
-                sendCurrentBatch(player, session);
-                return;
-            }
-            finishSession(player, session, session.detected(), "verificação concluída (instant)", true);
             return;
         }
 

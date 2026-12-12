@@ -75,6 +75,9 @@ public final class GuardJoinVerificationGate {
         cancelSafety(uuid);
         completeCallbacks.remove(uuid);
         if (verificationRequired) {
+            if (isTerminal(states.get(uuid))) {
+                states.remove(uuid);
+            }
             transition(uuid, player.getName(), State.PENDING, "prepareJoin verification required");
             return;
         }
@@ -111,6 +114,21 @@ public final class GuardJoinVerificationGate {
     public void markInProgress(UUID uuid, String playerName, String reason) {
         if (uuid == null) {
             return;
+        }
+        transition(uuid, playerName, State.IN_PROGRESS, reason);
+    }
+
+    /**
+     * Inicia um novo ciclo de verificação fora do join (ex.: {@code /guard check}).
+     * Permite sair de estado terminal sem abrir brecha para tarefas atrasadas de join.
+     */
+    public void beginRecheck(UUID uuid, String playerName, String reason) {
+        if (uuid == null) {
+            return;
+        }
+        cancelSafety(uuid);
+        if (isTerminal(states.get(uuid))) {
+            states.remove(uuid);
         }
         transition(uuid, playerName, State.IN_PROGRESS, reason);
     }

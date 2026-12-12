@@ -114,6 +114,34 @@ class ReferralWelcomeGuardAndDiscoveryTest {
     }
 
     @Test
+    void manualRecheckCanRestartAfterCompletion() {
+        UUID uuid = UUID.randomUUID();
+        Player player = ReferralFixtures.player(uuid, null, "synthdrawn9");
+
+        guardWelcomeGate.prepareJoin(player, true);
+        guardWelcomeGate.markInProgress(uuid, player.getName(), "startCheck join");
+        guardWelcomeGate.markCompleted(uuid, player.getName(), "verificação concluída (instant)");
+
+        guardWelcomeGate.beginRecheck(uuid, player.getName(), "startCheck manual:Drawned_");
+        assertEquals(GuardJoinVerificationGate.State.IN_PROGRESS, guardWelcomeGate.currentState(uuid));
+        assertTrue(guardWelcomeGate.blocksWelcomeDialog(uuid));
+    }
+
+    @Test
+    void prepareJoinResetsTerminalStateForReturningPlayer() {
+        UUID uuid = UUID.randomUUID();
+        Player player = ReferralFixtures.player(uuid, null);
+
+        guardWelcomeGate.prepareJoin(player, true);
+        guardWelcomeGate.markInProgress(uuid, player.getName(), "startCheck join");
+        guardWelcomeGate.markCompleted(uuid, player.getName(), "verificação concluída (instant)");
+
+        guardWelcomeGate.prepareJoin(player, true);
+        assertEquals(GuardJoinVerificationGate.State.PENDING, guardWelcomeGate.currentState(uuid));
+        assertTrue(guardWelcomeGate.blocksWelcomeDialog(uuid));
+    }
+
+    @Test
     void completedStateCannotRegressToInProgressAndLeaveReferralStuck() {
         UUID uuid = UUID.randomUUID();
         Player player = ReferralFixtures.player(uuid, null, "zBrunoC2");
