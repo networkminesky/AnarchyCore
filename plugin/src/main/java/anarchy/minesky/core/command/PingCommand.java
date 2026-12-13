@@ -1,5 +1,6 @@
 package anarchy.minesky.core.command;
 
+import anarchy.minesky.core.api.player.PlayerPingResolver;
 import anarchy.minesky.core.impl.config.MessagesManager;
 import anarchy.minesky.core.impl.feedback.FeedbackManager;
 import anarchy.minesky.core.api.feedback.FeedbackPriority;
@@ -80,12 +81,20 @@ public final class PingCommand implements CommandExecutor, TabCompleter {
     }
 
     private void showPing(Player viewer, Player target) {
-        int ping = target.getPing();
+        int ping = PlayerPingResolver.resolve(target);
+        boolean bedrock = PlayerPingResolver.isBedrockPlayer(target);
+        String platform = bedrock ? messages.raw("ping.platform.bedrock") : "";
+
         Component message;
         if (viewer.getUniqueId().equals(target.getUniqueId())) {
-            message = messages.component("ping.self", "ping", String.valueOf(ping));
+            message = messages.component("ping.self",
+                    "ping", String.valueOf(ping),
+                    "platform", platform);
         } else {
-            message = messages.component("ping.other", "target", target.getName(), "ping", String.valueOf(ping));
+            message = messages.component("ping.other",
+                    "target", target.getName(),
+                    "ping", String.valueOf(ping),
+                    "platform", platform);
         }
         feedback.send(viewer, message, FeedbackPriority.NORMAL, true, UiSoundMode.SUCCESS);
     }

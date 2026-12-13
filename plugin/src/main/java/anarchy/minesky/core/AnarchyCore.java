@@ -10,6 +10,8 @@ import anarchy.minesky.core.command.HealCommand;
 import anarchy.minesky.core.command.ItemNameCommand;
 import anarchy.minesky.core.command.LoreCommand;
 import anarchy.minesky.core.command.NvCommand;
+import anarchy.minesky.core.command.CustomTextCommand;
+import anarchy.minesky.core.command.MercadoCommand;
 import anarchy.minesky.core.command.PingCommand;
 import anarchy.minesky.core.command.ReplyCommand;
 import anarchy.minesky.core.command.TellCommand;
@@ -100,10 +102,13 @@ import anarchy.minesky.core.impl.playerprefs.PlayerPreferencesService;
 import anarchy.minesky.core.command.GuardCommandHandler;
 import anarchy.minesky.core.command.KitsCommand;
 import anarchy.minesky.core.command.KitsCommandHandler;
+import anarchy.minesky.core.impl.customtext.CustomTextStorage;
 import anarchy.minesky.core.impl.kits.KitCooldownStorage;
 import anarchy.minesky.core.impl.kits.KitManager;
 import anarchy.minesky.core.impl.kits.KitStorage;
+import anarchy.minesky.core.impl.kits.StarterKitSettings;
 import anarchy.minesky.core.listener.KitListener;
+import anarchy.minesky.core.listener.StarterKitListener;
 import anarchy.minesky.core.impl.guard.GuardJoinListener;
 import anarchy.minesky.core.impl.guard.GuardManager;
 import anarchy.minesky.core.impl.guard.GuardPacketListener;
@@ -169,6 +174,8 @@ public final class AnarchyCore extends JavaPlugin {
     private KitCooldownStorage kitCooldownStorage;
     private KitManager kitManager;
     private KitsCommandHandler kitsCommandHandler;
+    private StarterKitSettings starterKitSettings;
+    private CustomTextStorage customTextStorage;
     private MaterialTranslationsImpl materialTranslations;
     private TabSettings tabSettings;
     private ReferralSettings referralSettings;
@@ -374,7 +381,12 @@ public final class AnarchyCore extends JavaPlugin {
 
         this.kitManager = new KitManager(messagesManager, feedbackManager, kitStorage, kitCooldownStorage);
         this.kitsCommandHandler = new KitsCommandHandler(kitManager, messagesManager, feedbackManager);
+        this.starterKitSettings = new StarterKitSettings(this);
         getServer().getPluginManager().registerEvents(new KitListener(kitManager), this);
+        getServer().getPluginManager().registerEvents(new StarterKitListener(this, starterKitSettings, kitManager), this);
+
+        this.customTextStorage = new CustomTextStorage(this);
+        this.customTextStorage.load();
 
         if(getServer().getPluginManager().isPluginEnabled("SkinsRestorer")) {
             getLogger().info("Registrado evento de join para o SkinsRestorer");
@@ -537,6 +549,11 @@ public final class AnarchyCore extends JavaPlugin {
         ConviteCommand conviteCommand = new ConviteCommand(messagesManager, feedbackManager, referralManager);
         bind("convite", "Código de convite e indicações", List.of("indicar", "referral"), conviteCommand, conviteCommand);
 
+        bind("mercado", "Mostra o link da loja online", List.of("lojaonline"), new MercadoCommand(messagesManager), null);
+
+        CustomTextCommand customTextCommand = new CustomTextCommand(messagesManager, customTextStorage);
+        bind("customtext", "Exibe mensagens do custom.txt", List.of("ctext", "ct"), customTextCommand, customTextCommand);
+
         LeaderboardsCommand leaderboardsCommand = new LeaderboardsCommand(this, messagesManager, leaderboardDialog);
         bind("leaderboards", "Rankings do servidor", List.of("top", "ranking", "ranks"), leaderboardsCommand, null);
         bind("top", "Rankings do servidor", List.of(), leaderboardsCommand, null);
@@ -602,6 +619,12 @@ public final class AnarchyCore extends JavaPlugin {
         }
         if (kitManager != null) {
             kitManager.reloadStorage();
+        }
+        if (starterKitSettings != null) {
+            starterKitSettings.reload();
+        }
+        if (customTextStorage != null) {
+            customTextStorage.load();
         }
         if (homeSettings != null) {
             homeSettings.reload();

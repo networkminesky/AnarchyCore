@@ -28,6 +28,10 @@ public final class KitStorage {
         this.file = new File(plugin.getDataFolder(), "kits.yml");
     }
 
+    public Plugin plugin() {
+        return plugin;
+    }
+
     public void load() {
         kits.clear();
         if (!file.exists()) {

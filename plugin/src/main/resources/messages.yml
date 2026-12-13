@@ -51,9 +51,24 @@ guard:
   history-header: "&6Histórico Guard de &f{player} &7({count} entradas)"
   history-empty: "&7Nenhum registro encontrado."
 
+mercado:
+  message: "&fAcesse o mercado: &bhttps://minesky.com.br/#mercado"
+
+customtext:
+  usage: "&cUso: /customtext <nome>"
+  not-found: "&cTexto customizado &f{id}&c não encontrado."
+  reload-success: "&aCustomText recarregado de custom.txt."
+  list-empty: "&7Nenhum texto em custom.txt."
+  list-header: "&7Textos disponíveis: &f{entries}"
+
+starter-kit:
+  received: "&aVocê recebeu o kit &f{kit}&a de boas-vindas!"
+
 ping:
-  self: "&fSeu ping: &a{ping}ms"
-  other: "&fPing de &a{target}&f: &a{ping}ms"
+  self: "&fSeu ping: &a{ping}ms{platform}"
+  other: "&fPing de &a{target}&f: &a{ping}ms{platform}"
+  platform:
+    bedrock: " &7(Bedrock)"
 
 playtime:
   self: "&fSeu tempo de jogo: &e⌚ {time}"

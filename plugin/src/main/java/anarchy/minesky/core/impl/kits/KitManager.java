@@ -302,6 +302,39 @@ public final class KitManager {
         notify(player, messages.component("kits.content-saved", "kit", existing.displayName()), false);
     }
 
+    /**
+     * Concede um kit na primeira entrada, sem checagem de permissão nem cooldown.
+     *
+     * @return {@code true} se os itens foram entregues
+     */
+    public boolean grantStarterKit(Player player, String kitId, boolean notify) {
+        String id = KitStorage.normalizeId(kitId);
+        KitDefinition kit = storage.get(id).orElse(null);
+        if (kit == null) {
+            plugin().getLogger().warning("[StarterKit] Kit '" + id + "' não existe em kits.yml.");
+            return false;
+        }
+        if (countKitStacks(kit) == 0) {
+            plugin().getLogger().warning("[StarterKit] Kit '" + id + "' está vazio.");
+            return false;
+        }
+
+        KitInventorySpace.SpaceCheck space = KitInventorySpace.check(player, kit.contents());
+        if (!space.fits()) {
+            if (notify) {
+                notify(player, messages.component(
+                        "kits.error.inventory-space", "slots", String.valueOf(space.slotsShort())), true);
+            }
+            return false;
+        }
+
+        giveContents(player, kit);
+        if (notify) {
+            notify(player, messages.component("starter-kit.received", "kit", kit.displayName()), false);
+        }
+        return true;
+    }
+
     public void claimKit(Player player, String kitId, boolean closeMenu) {
         String id = KitStorage.normalizeId(kitId);
         KitDefinition kit = storage.get(id).orElse(null);
@@ -459,6 +492,10 @@ public final class KitManager {
             stack.setItemMeta(meta);
         }
         return stack;
+    }
+
+    private org.bukkit.plugin.Plugin plugin() {
+        return storage.plugin();
     }
 
     private void notify(Player player, Component message, boolean error) {

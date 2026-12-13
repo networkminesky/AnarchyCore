@@ -130,6 +130,18 @@ permissions:
   anarchycore.menu:
     description: Abre o hub do servidor (/menu) — equivalente ao menu ESC
     default: true
+  anarchycore.mercado:
+    description: Mostra o link do mercado online (/mercado)
+    default: true
+  anarchycore.customtext:
+    description: Exibe mensagens do custom.txt (/customtext)
+    default: true
+  anarchycore.customtext.admin:
+    description: Recarrega e lista entradas do custom.txt
+    default: op
+  anarchycore.kit.iniciante:
+    description: Permite resgatar o kit iniciante pelo menu de kits
+    default: true
   anarchycore.seen:
     description: Consulta quando um jogador entrou ou saiu (/seen)
     default: true

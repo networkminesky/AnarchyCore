@@ -1,0 +1,15 @@
+# CustomText — mensagens editáveis (/customtext <nome>)
+# Use & para cores. URLs ficam clicáveis automaticamente.
+# Placeholder: {player}
+
+site:
+&fAcesse o site do servidor: &bhttps://minesky.com.br
+
+regras:
+&fVocê pode visualizar todas as regras do servidor aqui: &chttps://minesky.com.br/regras
+
+discord:
+&fEntre no nosso Discord: &9https://minesky.com.br/disord
+
+atualizacoes:
+&fFique dentro das nossas atualizações em nosso discord: &9https://minesky.com.br/disord

@@ -118,6 +118,19 @@ homes:
       limit: 10
 
 # =========================================================
+#             Kit inicial (primeira entrada)
+# =========================================================
+
+starter-kit:
+  enabled: true
+  # ID do kit em kits.yml (crie com /anarchycore kits create iniciante)
+  kit-id: iniciante
+  # Aguarda o jogador carregar antes de entregar (Folia: player scheduler)
+  delay-ticks: 60
+  # Mensagem ao receber o kit
+  notify: true
+
+# =========================================================
 #             MariaDB / preferências de jogador
 # =========================================================
 
