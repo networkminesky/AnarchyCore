@@ -122,7 +122,7 @@ class ReferralWelcomeGuardAndDiscoveryTest {
         guardWelcomeGate.markInProgress(uuid, player.getName(), "startCheck join");
         guardWelcomeGate.markCompleted(uuid, player.getName(), "verificação concluída (instant)");
 
-        guardWelcomeGate.beginRecheck(uuid, player.getName(), "startCheck manual:Drawned_");
+        guardWelcomeGate.beginCycle(uuid, player.getName(), "startCheck manual:Drawned_");
         assertEquals(GuardJoinVerificationGate.State.IN_PROGRESS, guardWelcomeGate.currentState(uuid));
         assertTrue(guardWelcomeGate.blocksWelcomeDialog(uuid));
     }

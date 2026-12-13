@@ -95,8 +95,14 @@ public final class GuardManager {
             return;
         }
         welcomeGate.prepareJoin(player, true);
+        int pendingCycle = welcomeGate.cycle(uuid);
         long safetyDelay = settings.joinDelayTicks() + settings.responseTimeoutTicks() + 60L;
-        welcomeGate.scheduleSafetyRelease(player, safetyDelay, () -> sessions.remove(uuid));
+        welcomeGate.scheduleSafetyRelease(player, safetyDelay, pendingCycle, () -> {
+            GuardSession active = sessions.get(uuid);
+            if (active != null && active.cycle() == pendingCycle) {
+                sessions.remove(uuid, active);
+            }
+        });
         player.getScheduler().runDelayed(
                 plugin,
                 task -> {
@@ -108,7 +114,7 @@ public final class GuardManager {
                         welcomeGate.prepareJoin(player, false);
                         return;
                     }
-                    if (!startCheck(player, "join")) {
+                    if (!startCheck(player, "join") && !isChecking(uuid)) {
                         welcomeGate.markCompleted(uuid, player.getName(), "join check not started");
                     }
                 },
@@ -184,13 +190,22 @@ public final class GuardManager {
             session.addBatch(pos, chunks.get(i));
         }
 
+        int cycle = welcomeGate.beginCycle(uuid, player.getName(), "startCheck " + trigger);
+        session.assignCycle(cycle);
         sessions.put(uuid, session);
-        String gateReason = "startCheck " + trigger;
-        if (trigger.startsWith("manual:")) {
-            welcomeGate.beginRecheck(uuid, player.getName(), gateReason);
-        } else {
-            welcomeGate.markInProgress(uuid, player.getName(), gateReason);
-        }
+        long safetyDelay = settings.responseTimeoutTicks() + 60L;
+        welcomeGate.scheduleSafetyRelease(player, safetyDelay, cycle, () -> {
+            if (sessions.get(uuid) == session) {
+                sessions.remove(uuid, session);
+            }
+        });
+        plugin.getLogger().info("[AnarchyGuard] "
+                + player.getName()
+                + ": verificação iniciada ("
+                + trigger
+                + ", batches="
+                + chunks.size()
+                + ")");
         debug(player, "Iniciando check (" + trigger + ") batches=" + chunks.size() + " probes=" + enabledProbes.size());
         sendCurrentBatch(player, session);
         scheduleTimeout(player, session);
@@ -483,8 +498,10 @@ public final class GuardManager {
     private void finishSession(
             Player player, GuardSession session, List<GuardProbe> detected, String detail, boolean applyPunishments) {
         UUID uuid = player.getUniqueId();
-        sessions.remove(uuid);
-        welcomeGate.markCompleted(uuid, player.getName(), detail);
+        sessions.remove(uuid, session);
+        if (welcomeGate.cycle(uuid) == session.cycle()) {
+            welcomeGate.markCompleted(uuid, player.getName(), detail);
+        }
 
         List<String> detectedNames = detected.stream().map(GuardProbe::displayName).toList();
         boolean passed = detected.isEmpty() && applyPunishments;
@@ -504,6 +521,15 @@ public final class GuardManager {
             }
         });
 
+        plugin.getLogger().info("[AnarchyGuard] "
+                + player.getName()
+                + ": verificação finalizada ("
+                + session.trigger()
+                + ") "
+                + (passed ? "limpo" : (applyPunishments ? "detectado" : "inconclusivo"))
+                + " — "
+                + detail
+                + (detectedNames.isEmpty() ? "" : " [" + String.join(", ", detectedNames) + "]"));
         debug(
                 player,
                 "Finalizado (" + session.trigger() + ") passed=" + passed + " detail=" + detail + " mods="

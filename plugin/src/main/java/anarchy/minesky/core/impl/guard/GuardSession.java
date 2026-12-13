@@ -16,6 +16,7 @@ final class GuardSession {
     private final UUID playerId;
     private final String trigger;
     private final List<SignBatch> batches = new ArrayList<>();
+    private int cycle;
     private int batchIndex;
     private Phase phase = Phase.WAITING_RESPONSE;
     private final List<GuardProbe> detected = new ArrayList<>();
@@ -60,6 +61,14 @@ final class GuardSession {
 
     String trigger() {
         return trigger;
+    }
+
+    int cycle() {
+        return cycle;
+    }
+
+    void assignCycle(int cycle) {
+        this.cycle = cycle;
     }
 
     Phase phase() {
