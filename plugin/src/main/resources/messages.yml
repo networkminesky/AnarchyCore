@@ -35,7 +35,7 @@ commands:
   reply-no-target: "&cVocê não tem ninguém para responder."
   tell-self: "&cVocê não pode enviar mensagem privada para si mesmo."
   reload-success: "&aAnarchyCore recarregado com sucesso."
-  reload-usage: "&cUso: /anarchycore reload|guard|kits|blocks|convite ..."
+  reload-usage: "&cUso: /anarchycore reload|guard|kits|blocks|convite|analytics ..."
 
 guard:
   usage: "&cUso: /anarchycore guard <check|info|history|fog> [jogador]"
@@ -548,6 +548,25 @@ referral:
     reprocess: "&aReprocessamento de pagamento iniciado."
     reloaded: "&aConfiguração de convites recarregada."
     blocked: "&c{player} bloqueado no sistema de convites."
+
+analytics:
+  usage: "&cUso: /anarchycore analytics [7d|30d|tudo|jogador <nome>]"
+  unavailable: "&cAnalytics indisponível. O banco de dados não respondeu."
+  header: "&6Analytics &8({window})"
+  origin-header: "&eOrigem do primeiro login"
+  origin-summary: "&7Entraram: &f{joined} &8| &7viram o menu: &f{seen} &8| &7responderam: &f{answered} &8| &7sem origem: &f{unanswered}"
+  origin-line: "&7• &f{source}&7: &f{count} &8({percent}%)"
+  origin-empty: "&7Nenhuma origem registrada nesse período."
+  referral-header: "&eConvites"
+  referral-summary: "&7Códigos criados: &f{codes} &8| &7bloqueados: &f{blocked} &8| &7resgates: &f{redemptions}"
+  referral-line: "&7• &f{status}&7: &f{count}"
+  player-header: "&6Analytics — &f{player}"
+  player-origin: "&7Origem: &f{source} &8| &7registrada em &f{when}"
+  player-dialog: "&7Menu de primeiro login visto: &f{seen} &8| &7primeiro join &f{joined}"
+  player-referral: "&7Convite usado: &f{status} &8| &7código &f{code}"
+  player-no-referral: "&7Convite usado: &f—"
+  player-referred: "&7Jogadores que usaram o código dele: &f{count}"
+  player-not-found: "&cJogador não encontrado: &f{player}&c. Use o nick online ou o UUID."
 
 tp:
   usage: "&#FF6B6BUso: &#FFFFFF/tp <jogador>&#FF6B6B, &#FFFFFF/tp <origem> <destino> &#FF6B6Bou &#FFFFFF/tp <x> <y> <z> [yaw] [pitch]"

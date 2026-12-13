@@ -3,6 +3,7 @@ package anarchy.minesky.core;
 import anarchy.minesky.core.command.BroadcastCommand;
 import anarchy.minesky.core.command.LegacyBukkitBasicCommand;
 import anarchy.minesky.core.command.ConfigCommand;
+import anarchy.minesky.core.command.AnalyticsCommandHandler;
 import anarchy.minesky.core.command.AnarchyCoreCommand;
 import anarchy.minesky.core.command.GamemodeCommand;
 import anarchy.minesky.core.command.GiveItemCommand;
@@ -124,6 +125,7 @@ import anarchy.minesky.core.impl.referral.NoOpReferralNetworkVerifier;
 import anarchy.minesky.core.impl.referral.PlayerIdentityRepository;
 import anarchy.minesky.core.impl.referral.ReferralAntiAltChecker;
 import anarchy.minesky.core.impl.referral.ReferralAuditRepository;
+import anarchy.minesky.core.impl.referral.ReferralAnalyticsRepository;
 import anarchy.minesky.core.impl.referral.ReferralManager;
 import anarchy.minesky.core.impl.referral.ReferralPayoutService;
 import anarchy.minesky.core.impl.referral.ReferralQualificationTracker;
@@ -493,9 +495,11 @@ public final class AnarchyCore extends JavaPlugin {
 
         bind("r", "Responde a última mensagem privada", List.of("responder"), new ReplyCommand(messagesManager, privateMessageService), null);
 
+        AnalyticsCommandHandler analyticsCommandHandler = new AnalyticsCommandHandler(
+                this, messagesManager, new ReferralAnalyticsRepository(databaseManager));
         AnarchyCoreCommand coreCommand = new AnarchyCoreCommand(
                 this, messagesManager, feedbackManager, guardCommandHandler, kitsCommandHandler,
-                referralAdminHandler, blocksAdminHandler);
+                referralAdminHandler, blocksAdminHandler, analyticsCommandHandler);
         bind("anarchycore", "Comandos administrativos do AnarchyCore", List.of("acore", "minesky"), coreCommand, coreCommand);
 
         KitsCommand kitsCommand = new KitsCommand(messagesManager, kitManager);

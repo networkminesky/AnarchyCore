@@ -118,6 +118,9 @@ permissions:
   anarchycore.convite.admin:
     description: Comandos admin do sistema de convites (/anarchycore convite ...)
     default: op
+  anarchycore.analytics:
+    description: Consulta analytics de origem do primeiro login e convites (/anarchycore analytics)
+    default: op
   anarchycore.blocks.admin:
     description: Comandos admin de blocos interativos (/anarchycore blocks ...)
     default: op
