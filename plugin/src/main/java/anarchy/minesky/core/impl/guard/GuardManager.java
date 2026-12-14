@@ -61,6 +61,7 @@ public final class GuardManager {
     private final Map<UUID, GuardSession> sessions = new ConcurrentHashMap<>();
     private final GuardJoinVerificationGate welcomeGate;
     private final GuardAlertPolicy alertPolicy = new GuardAlertPolicy();
+    private final GuardWebhookNotifier webhook;
     private final AtomicBoolean shuttingDown = new AtomicBoolean(false);
 
     public GuardManager(
@@ -74,6 +75,7 @@ public final class GuardManager {
         this.snapshots = snapshots;
         this.welcomeGate = new GuardJoinVerificationGate(plugin);
         this.welcomeGate.setActiveSessionCheck(sessions::containsKey);
+        this.webhook = new GuardWebhookNotifier(plugin);
     }
 
     public GuardSettings settings() {
@@ -828,14 +830,12 @@ public final class GuardManager {
                         + ": desconectou durante a verificação com detecções parciais ["
                         + String.join(", ", detectedNames) + "]");
             }
-            alertStaff(player, GuardAlertPolicy.Kind.DETECTION,
-                    "probes:" + String.join(",", detectedNames),
-                    "detectado: " + String.join(", ", detectedNames));
             punishDetection(player, detected, detectedNames);
             return;
         }
         if (outcome == Outcome.TIMEOUT && settings.alertsNotifyOnTimeout()) {
-            alertStaff(player, GuardAlertPolicy.Kind.TIMEOUT, "timeout", "timeout sem resposta");
+            alertStaff(player, GuardAlertPolicy.Kind.TIMEOUT, "timeout", "timeout sem resposta",
+                    "Timeout", "Sem resposta (timeout)", "—", "Alerta apenas");
         }
         if (outcome == Outcome.TIMEOUT
                 || outcome == Outcome.QUIT
@@ -849,7 +849,37 @@ public final class GuardManager {
         GuardProbe primary = detected.isEmpty() ? TIMEOUT_PROBE : detected.getFirst();
         repository.incrementStrikesAsync(
                 player.getUniqueId(),
-                strike -> applyPunishment(player, primary, detectedNames, strike));
+                strike -> {
+                    String action = describePunishment(player, strike);
+                    alertStaffWithStrikes(player, GuardAlertPolicy.Kind.DETECTION,
+                            "probes:" + String.join(",", detectedNames),
+                            "detectado: " + String.join(", ", detectedNames),
+                            primary.displayName(),
+                            "Probe MC-265322",
+                            primary.translationKey(),
+                            action,
+                            strike);
+                    applyPunishment(player, primary, detectedNames, strike);
+                });
+    }
+
+    /** Descrição curta da punição que será aplicada no strike atual. */
+    private String describePunishment(Player player, int strike) {
+        List<GuardPunishmentStep> steps = settings.punishmentSteps();
+        if (steps.isEmpty()) {
+            return "Alerta apenas";
+        }
+        int index = Math.min(Math.max(1, strike) - 1, steps.size() - 1);
+        GuardPunishmentStep step = steps.get(index);
+        if (step.type() == GuardPunishmentStep.Type.KICK) {
+            return "Kick";
+        }
+        String command = step.consoleCommands().isEmpty() ? "" : step.consoleCommands().getFirst();
+        if (command.isBlank()) {
+            return "Comandos de console";
+        }
+        String description = "Console: " + command.replace("{player}", player.getName());
+        return description.length() <= 160 ? description : description.substring(0, 157) + "...";
     }
 
     private void applyTimeoutPolicy(Player player, UUID uuid, Outcome outcome) {
@@ -1034,7 +1064,8 @@ public final class GuardManager {
         snapshots.addSignal(player.getUniqueId(), "channels=" + channel);
         debug(player, "canal proibido: " + channel);
         alertStaff(player, GuardAlertPolicy.Kind.CHANNEL,
-                "channel:" + channel, "canal proibido: " + channel);
+                "channel:" + channel, "canal proibido: " + channel,
+                "Canal proibido", "Canal minecraft:register", channel, "Alerta apenas");
     }
 
     /**
@@ -1050,37 +1081,105 @@ public final class GuardManager {
         debug(player, "sinal adicional: brand=" + brand);
         if (settings.alertsNotifyOnBrand()) {
             alertStaff(player, GuardAlertPolicy.Kind.BRAND,
-                    "brand:" + brand, "brand suspeita: " + brand);
+                    "brand:" + brand, "brand suspeita: " + brand,
+                    "Brand suspeita", "minecraft:brand", brand, "Alerta apenas");
         }
     }
 
     /**
-     * Emite alerta para a staff (chat + console WARNING) com rate-limit. Pode ser
-     * chamado de qualquer thread: só lê UUID/nome do alvo e despacha a checagem
-     * de permissão/mensagem para a região dona de cada staff.
+     * Emite alerta para a staff (chat + console WARNING) e para o webhook do
+     * Discord, com rate-limit compartilhado por UUID + motivo. Pode ser chamado
+     * de qualquer thread: só lê UUID/nome do alvo e despacha permissão/mensagem
+     * para a região dona de cada staff.
      */
-    private void alertStaff(Player player, GuardAlertPolicy.Kind kind, String reason, String detail) {
-        if (player == null || shuttingDown.get() || detail == null || detail.isBlank()) {
+    private void alertStaff(Player player, GuardAlertPolicy.Kind kind, String reason, String detail,
+                            String detectionName, String method, String keyOrChannel, String action) {
+        if (!allowAlert(player, kind, reason)) {
             return;
         }
         UUID uuid = player.getUniqueId();
+        String name = player.getName();
+        repository.getStrikesAsync(uuid, strikes -> emitAlert(
+                uuid, name, kind, detail, detectionName, method, keyOrChannel, action, strikes));
+    }
+
+    /**
+     * Igual a {@link #alertStaff}, mas quando o Strike já é conhecido (evita
+     * uma segunda consulta ao banco no caminho de detecção).
+     */
+    private void alertStaffWithStrikes(Player player, GuardAlertPolicy.Kind kind, String reason, String detail,
+                                       String detectionName, String method, String keyOrChannel, String action,
+                                       int strikes) {
+        if (!allowAlert(player, kind, reason)) {
+            return;
+        }
+        emitAlert(player.getUniqueId(), player.getName(), kind, detail,
+                detectionName, method, keyOrChannel, action, strikes);
+    }
+
+    private boolean allowAlert(Player player, GuardAlertPolicy.Kind kind, String reason) {
+        if (player == null || shuttingDown.get()) {
+            return false;
+        }
         GuardAlertPolicy.Settings alertSettings = new GuardAlertPolicy.Settings(
                 settings.alertsEnabled(),
                 settings.alertsCooldownMillis(),
                 settings.alertsNotifyOnTimeout(),
                 settings.alertsNotifyOnBrand());
-        if (!alertPolicy.allow(uuid, kind, reason, System.currentTimeMillis(), alertSettings)) {
+        return alertPolicy.allow(player.getUniqueId(), kind, reason, System.currentTimeMillis(), alertSettings);
+    }
+
+    private void emitAlert(UUID uuid, String name, GuardAlertPolicy.Kind kind, String detail,
+                           String detectionName, String method, String keyOrChannel, String action,
+                           int strikes) {
+        if (detail == null || detail.isBlank()) {
             return;
         }
-        String name = player.getName();
-        repository.getStrikesAsync(uuid, strikes -> {
-            plugin.getLogger().warning("[AnarchyGuard] ALERTA: " + name + " — " + detail
-                    + " (strikes=" + strikes + ")");
-            broadcastStaff(Component.text("[Guard] ", NamedTextColor.RED)
-                    .append(Component.text(name, NamedTextColor.GOLD))
-                    .append(Component.text(" — " + detail, NamedTextColor.YELLOW))
-                    .append(Component.text(" | strikes: " + strikes, NamedTextColor.GRAY)));
-        });
+        plugin.getLogger().warning("[AnarchyGuard] ALERTA: " + name + " — " + detail
+                + " (strikes=" + strikes + ")");
+        broadcastStaff(Component.text("[Guard] ", NamedTextColor.RED)
+                .append(Component.text(name, NamedTextColor.GOLD))
+                .append(Component.text(" — " + detail, NamedTextColor.YELLOW))
+                .append(Component.text(" | strikes: " + strikes, NamedTextColor.GRAY)));
+        sendWebhook(uuid, name, kind, detail, detectionName, method, keyOrChannel, action);
+    }
+
+    private void sendWebhook(UUID uuid, String name, GuardAlertPolicy.Kind kind, String detail,
+                             String detectionName, String method, String keyOrChannel, String action) {
+        GuardSettings.WebhookSettings webhookSettings = settings.webhook();
+        if (webhookSettings == null || !webhookSettings.enabled()) {
+            return;
+        }
+        if (kind == GuardAlertPolicy.Kind.TIMEOUT && !webhookSettings.includeTimeout()) {
+            return;
+        }
+        if (kind == GuardAlertPolicy.Kind.BRAND && !webhookSettings.includeBrand()) {
+            return;
+        }
+        String brand = snapshots.clientBrand(uuid);
+        List<String> signals = snapshots.signals(uuid);
+        String signalsText = signals == null || signals.isEmpty() ? "nenhum" : String.join(", ", signals);
+        GuardWebhookNotifier.Alert alert = new GuardWebhookNotifier.Alert(
+                name,
+                uuid,
+                webhookTitle(kind),
+                detectionName == null || detectionName.isBlank() ? detail : detectionName,
+                method,
+                keyOrChannel,
+                brand == null || brand.isBlank() ? "desconhecida" : brand,
+                signalsText,
+                action,
+                System.currentTimeMillis());
+        webhook.send(webhookSettings, alert);
+    }
+
+    private static String webhookTitle(GuardAlertPolicy.Kind kind) {
+        return switch (kind) {
+            case DETECTION -> "Cliente/Mod Proibido Detectado";
+            case CHANNEL -> "Canal Suspeito Detectado";
+            case TIMEOUT -> "Timeout na Verificação do Guard";
+            case BRAND -> "Brand Suspeita Detectada";
+        };
     }
 
     /** Permissão e sendMessage sempre na thread da região de cada staff. */
@@ -1176,6 +1275,7 @@ public final class GuardManager {
         }
         sessions.clear();
         welcomeGate.shutdown();
+        webhook.close();
     }
 
     public void shutdownPartial(UUID uuid) {

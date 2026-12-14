@@ -68,6 +68,17 @@ alerts:
   # NÃO recomendado: fabric/forge/quilt também são usados por Sodium/OptiFine/Iris.
   # false = brand aparece apenas em /guard info e /guard diag.
   notify-on-brand: false
+  # Webhook do Discord (opcional). Usa o mesmo cooldown acima por UUID + motivo.
+  # Se enabled=false ou url vazia/não https://, nenhuma requisição é feita.
+  webhook:
+    enabled: false
+    url: ""
+    username: "AnarchyGuard"
+    avatar-url: ""
+    embed-color: "#E74C3C"
+    server-name: "Semi-Anarquia"
+    include-timeout: false
+    include-brand: false
 
 # Probes: placas enviam {"translate":"...","fallback":"..."}.
 # Detecção só se o eco for diferente do fallback E da translation-key (quando accept-translation-key-echo: true).

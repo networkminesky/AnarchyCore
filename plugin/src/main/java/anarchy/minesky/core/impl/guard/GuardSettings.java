@@ -22,6 +22,22 @@ public final class GuardSettings {
         IGNORE
     }
 
+    /** Configuração do webhook do Discord (alerts.webhook). */
+    public record WebhookSettings(
+            boolean enabled,
+            String url,
+            String username,
+            String avatarUrl,
+            String embedColor,
+            String serverName,
+            boolean includeTimeout,
+            boolean includeBrand) {
+
+        public static WebhookSettings disabled() {
+            return new WebhookSettings(false, "", "AnarchyGuard", "", "#E74C3C", "Semi-Anarquia", false, false);
+        }
+    }
+
     /**
      * Snapshot imutável publicado de uma vez no reload. Threads de região leem
      * um objeto consistente em vez de campos mutáveis individuais.
@@ -51,7 +67,8 @@ public final class GuardSettings {
             String alertsPermission,
             long alertsCooldownMillis,
             boolean alertsNotifyOnTimeout,
-            boolean alertsNotifyOnBrand) {}
+            boolean alertsNotifyOnBrand,
+            WebhookSettings webhook) {}
 
     private final Plugin plugin;
     private volatile Snapshot snapshot;
@@ -108,6 +125,7 @@ public final class GuardSettings {
                 Math.round(config.getDouble("alerts.cooldown-seconds", 15.0) * 1000.0));
         boolean alertsNotifyOnTimeout = config.getBoolean("alerts.notify-on-timeout", false);
         boolean alertsNotifyOnBrand = config.getBoolean("alerts.notify-on-brand", false);
+        WebhookSettings webhook = loadWebhook(config.getConfigurationSection("alerts.webhook"));
 
         this.snapshot = new Snapshot(
                 enabled,
@@ -134,7 +152,31 @@ public final class GuardSettings {
                 alertsPermission,
                 alertsCooldownMillis,
                 alertsNotifyOnTimeout,
-                alertsNotifyOnBrand);
+                alertsNotifyOnBrand,
+                webhook);
+    }
+
+    private static WebhookSettings loadWebhook(ConfigurationSection section) {
+        if (section == null) {
+            return WebhookSettings.disabled();
+        }
+        return new WebhookSettings(
+                section.getBoolean("enabled", false),
+                trimToEmpty(section.getString("url", "")),
+                defaultIfBlank(section.getString("username", "AnarchyGuard"), "AnarchyGuard"),
+                trimToEmpty(section.getString("avatar-url", "")),
+                defaultIfBlank(section.getString("embed-color", "#E74C3C"), "#E74C3C"),
+                defaultIfBlank(section.getString("server-name", "Semi-Anarquia"), "Semi-Anarquia"),
+                section.getBoolean("include-timeout", false),
+                section.getBoolean("include-brand", false));
+    }
+
+    private static String trimToEmpty(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    private static String defaultIfBlank(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value.trim();
     }
 
     private static TimeoutAction parseTimeoutAction(String raw) {
@@ -336,5 +378,9 @@ public final class GuardSettings {
 
     public boolean alertsNotifyOnBrand() {
         return snapshot().alertsNotifyOnBrand();
+    }
+
+    public WebhookSettings webhook() {
+        return snapshot().webhook();
     }
 }
