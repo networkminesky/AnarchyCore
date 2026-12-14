@@ -4,6 +4,7 @@ final class FogPairState {
 
     boolean visible = true;
     int ticksOutOfSight;
+    int hiddenEntityId = -1;
     boolean nametagSpawned;
     int floatingTagId;
     int floatGeneration;
@@ -13,5 +14,4 @@ final class FogPairState {
     double nametagX;
     double nametagY;
     double nametagZ;
-    Boolean lastRayClear;
 }

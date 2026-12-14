@@ -4,13 +4,14 @@
 enabled: true
 
 # Logs detalhados no console (eco de cada linha, batch, resultado final)
-debug: true
+debug: false
 
 # Envia BlockChange → BlockEntity → OpenSign → Close → Air no mesmo tick (invisível na tela de loading)
 instant-packet-burst: true
 
 # Eco igual à translation-key conta como vanilla (evita falso positivo quando o client não aplica fallback)
-accept-translation-key-echo: true
+# false por padrão: aceitar a key permite bypass trivial por um cliente modificado.
+accept-translation-key-echo: false
 
 # Ticks após o join antes de iniciar a verificação (20 = 1s)
 join-delay-ticks: 40
@@ -23,10 +24,50 @@ open-delay-ticks: 0
 close-delay-ticks: 0
 response-timeout-ticks: 80
 
-# Negativo = blocos abaixo do jogador (placa nunca visível). Positivo = acima.
+# Dica de altura para a placa virtual. O core procura um bloco de ar seguro dentro do
+# chunk do jogador e nunca sobrescreve um bloco real (não usa AIR cego).
 virtual-sign-y-offset: -5
 
 permission-bypass: anarchycore.guard.bypass
+
+# Política para cliente que não responde à placa virtual (ou muda de mundo/respawn durante o check).
+# flag-only: registra histórico/alerta, sem punir (padrão seguro).
+# punish: aplica os passos de punishments após N ocorrências.
+# ignore: registra histórico, sem alerta/punição.
+timeout-action: flag-only
+timeout-punish-after: 3
+
+# Sinais adicionais (nunca punem sozinhos; entram no histórico e em /guard info).
+signals:
+  suspicious-brands:
+    - fabric
+    - forge
+    - fml
+    - quilt
+    - liteloader
+  suspicious-channels:
+    - meteor-client
+    - wurst
+    - freecam
+    - liquidbounce
+    - seedcracker
+    - xray
+    - baritone
+
+# Alertas em tempo real para a staff (chat in-game + console WARNING).
+# Disparados por: sonda confirmada (detectado) e canal proibido em
+# minecraft:register. Brand genérica NÃO alerta por padrão (veja abaixo).
+alerts:
+  enabled: true
+  # Permissão necessária para receber os alertas no chat.
+  permission: anarchycore.guard.alerts
+  # Rate-limit por jogador + motivo (evita flood em reconexão/insistência).
+  cooldown-seconds: 15
+  # Alerta quando o jogador não responde à verificação (timeout).
+  notify-on-timeout: false
+  # NÃO recomendado: fabric/forge/quilt também são usados por Sodium/OptiFine/Iris.
+  # false = brand aparece apenas em /guard info e /guard diag.
+  notify-on-brand: false
 
 # Probes: placas enviam {"translate":"...","fallback":"..."}.
 # Detecção só se o eco for diferente do fallback E da translation-key (quando accept-translation-key-echo: true).
@@ -103,13 +144,31 @@ history:
   max-entries-per-player: 100
 
 # Fog of War — esconde jogadores sem linha de visão (Folia, por jogador).
+#
+# COMO ATIVAR/DESATIVAR:
+#   enabled: true  -> liga o Fog em todos os mundos, exceto os listados em
+#                     disabled-worlds. Cada jogador recebe uma task por região.
+#   enabled: false -> desliga completamente (nenhuma task, nenhum pacote extra).
+#
+# COMO TIRAR UM MUNDO DO FOG:
+#   disabled-worlds: [worlds_spawn]  -> nesse mundo o Fog não roda.
+#   O /anarchycore fog diag <player> mostra "worldDisabled=true" e
+#   "tracking=false" quando o jogador está em um mundo desativado.
+#   Para o Fog valer em TODOS os mundos, mantenha a lista vazia: []
 fog-of-war:
   enabled: true
   # DESTROY (recomendado) ou TELEPORT
   strategy: DESTROY
   check-interval-ticks: 2
+  # Campo de visão (cone).
+  # true  -> só revela jogadores dentro do ângulo de visão + oclusão.
+  # false -> desliga o FOV: revela 360° dentro de max-distance, aplicando
+  #          APENAS oclusão por blocos/paredes e distância (economiza CPU).
+  fov:
+    enabled: true
   permission-bypass: anarchycore.guard.fog.bypass
   # Mundos sem FoW (ex.: spawn/lobby). Sem scheduler por jogador nesses mundos.
+  # Use o nome exato do mundo (World#getName), ex.: [worlds_spawn, lobby].
   disabled-worlds: []
   # Jogadores com estas metadata keys não entram no FoW (observador nem alvo).
   vanish:
@@ -121,7 +180,13 @@ fog-of-war:
     min-distance: 4.0
     anticipation: 1.1
     velocity-ticks: 5.0
+  occlusion:
+    # false: seção ainda não preenchida bloqueia o raio até o cache ser preenchido
+    # (evita ver através de paredes; a seção é agendada na região dona).
+    # true: não preenchida conta como livre (mais permissivo).
+    fail-open: false
   out-of-sight:
+    # Os campos abaixo só têm efeito quando fov.enabled: true.
     threshold: 3
     # Co-seno mínimo olhar→alvo (3D). Menor = cone mais amplo. ~0.25 ≈ 75° do centro; ~0.17 ≈ 80°.
     fov-cosine: 0.25
@@ -133,6 +198,8 @@ fog-of-war:
     enabled: true
     move-interval-ticks: 4
     move-epsilon: 0.2
+    # Janela curta onde a tag atrás da parede é mostrada. Fora dela, a tag é escondida.
+    max-distance: 24.0
   locator-bar:
     hide-when-stealthed: true
 

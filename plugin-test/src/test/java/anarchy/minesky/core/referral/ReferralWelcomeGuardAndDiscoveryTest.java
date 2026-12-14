@@ -89,7 +89,7 @@ class ReferralWelcomeGuardAndDiscoveryTest {
         guardWelcomeGate.markPending(ReferralFixtures.player(uuid, null));
         assertTrue(guardWelcomeGate.blocksWelcomeDialog(uuid));
 
-        guardWelcomeGate.markInProgress(uuid);
+        guardWelcomeGate.beginCycle(uuid, null, "test");
         assertTrue(guardWelcomeGate.blocksWelcomeDialog(uuid));
 
         guardWelcomeGate.markCompleted(uuid);
@@ -106,7 +106,7 @@ class ReferralWelcomeGuardAndDiscoveryTest {
         guardWelcomeGate.runWhenWelcomeAllowed(player, () -> ran.set(true));
         assertFalse(ran.get());
 
-        guardWelcomeGate.markInProgress(uuid, player.getName(), "startCheck join");
+        guardWelcomeGate.beginCycle(uuid, player.getName(), "startCheck join");
         assertFalse(ran.get());
 
         guardWelcomeGate.markCompleted(uuid, player.getName(), "verificação concluída (instant)");
@@ -119,7 +119,7 @@ class ReferralWelcomeGuardAndDiscoveryTest {
         Player player = ReferralFixtures.player(uuid, null, "synthdrawn9");
 
         guardWelcomeGate.prepareJoin(player, true);
-        guardWelcomeGate.markInProgress(uuid, player.getName(), "startCheck join");
+        guardWelcomeGate.beginCycle(uuid, player.getName(), "startCheck join");
         guardWelcomeGate.markCompleted(uuid, player.getName(), "verificação concluída (instant)");
 
         guardWelcomeGate.beginCycle(uuid, player.getName(), "startCheck manual:Drawned_");
@@ -133,7 +133,7 @@ class ReferralWelcomeGuardAndDiscoveryTest {
         Player player = ReferralFixtures.player(uuid, null);
 
         guardWelcomeGate.prepareJoin(player, true);
-        guardWelcomeGate.markInProgress(uuid, player.getName(), "startCheck join");
+        guardWelcomeGate.beginCycle(uuid, player.getName(), "startCheck join");
         guardWelcomeGate.markCompleted(uuid, player.getName(), "verificação concluída (instant)");
 
         guardWelcomeGate.prepareJoin(player, true);
@@ -142,25 +142,29 @@ class ReferralWelcomeGuardAndDiscoveryTest {
     }
 
     @Test
-    void completedStateCannotRegressToInProgressAndLeaveReferralStuck() {
+    void staleGenerationCompletionCannotAffectCurrentCycle() {
         UUID uuid = UUID.randomUUID();
         Player player = ReferralFixtures.player(uuid, null, "zBrunoC2");
-        AtomicBoolean ran = new AtomicBoolean();
 
         guardWelcomeGate.prepareJoin(player, true);
-        guardWelcomeGate.runWhenWelcomeAllowed(player, () -> ran.set(true));
-        guardWelcomeGate.markInProgress(uuid, player.getName(), "startCheck join");
+        int firstGeneration = guardWelcomeGate.beginCycle(uuid, player.getName(), "startCheck join");
         guardWelcomeGate.markCompleted(uuid, player.getName(), "finishSession instant");
-        assertTrue(ran.get());
+        assertEquals(GuardJoinVerificationGate.State.COMPLETED, guardWelcomeGate.currentState(uuid));
 
-        ran.set(false);
-        guardWelcomeGate.markInProgress(uuid, player.getName(), "stale join delayed task");
+        int secondGeneration = guardWelcomeGate.beginCycle(uuid, player.getName(), "manual recheck");
+        assertTrue(secondGeneration > firstGeneration);
+        assertEquals(GuardJoinVerificationGate.State.IN_PROGRESS, guardWelcomeGate.currentState(uuid));
+
+        // Conclusão atrasada da geração antiga é ignorada.
+        assertFalse(guardWelcomeGate.complete(
+                uuid, firstGeneration, GuardJoinVerificationGate.State.COMPLETED, player.getName(), "stale task"));
+        assertEquals(GuardJoinVerificationGate.State.IN_PROGRESS, guardWelcomeGate.currentState(uuid));
+        assertTrue(guardWelcomeGate.blocksWelcomeDialog(uuid));
+
+        assertTrue(guardWelcomeGate.complete(
+                uuid, secondGeneration, GuardJoinVerificationGate.State.COMPLETED, player.getName(), "current task"));
         assertEquals(GuardJoinVerificationGate.State.COMPLETED, guardWelcomeGate.currentState(uuid));
         assertFalse(guardWelcomeGate.blocksWelcomeDialog(uuid));
-        assertTrue(guardWelcomeGate.isWelcomeReleased(uuid));
-
-        guardWelcomeGate.runWhenWelcomeAllowed(player, () -> ran.set(true));
-        assertTrue(ran.get());
     }
 
     @Test
@@ -179,7 +183,7 @@ class ReferralWelcomeGuardAndDiscoveryTest {
         });
         assertFalse(dialogScheduled.get());
 
-        guardWelcomeGate.markInProgress(uuid, player.getName(), "startCheck after join-delay");
+        guardWelcomeGate.beginCycle(uuid, player.getName(), "startCheck after join-delay");
         assertTrue(guardWelcomeGate.blocksWelcomeDialog(uuid));
         assertFalse(dialogScheduled.get());
 

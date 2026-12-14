@@ -4,10 +4,10 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-
-import java.util.UUID;
+import org.bukkit.event.player.PlayerRespawnEvent;
 
 public final class GuardJoinListener implements Listener {
 
@@ -19,15 +19,25 @@ public final class GuardJoinListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onJoin(PlayerJoinEvent event) {
-        Player player = event.getPlayer();
-        guardManager.snapshots().refreshFromPlayer(player);
-        guardManager.scheduleJoinCheck(player);
+        guardManager.scheduleJoinCheck(event.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
-        UUID uuid = event.getPlayer().getUniqueId();
-        guardManager.snapshots().remove(uuid);
-        guardManager.onPlayerQuit(uuid);
+        Player player = event.getPlayer();
+        guardManager.onPlayerQuit(player);
+        guardManager.snapshots().removeTransient(player.getUniqueId());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onWorldChange(PlayerChangedWorldEvent event) {
+        Player player = event.getPlayer();
+        guardManager.runOnPlayer(player, () -> guardManager.onPlayerChangedWorld(player));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onRespawn(PlayerRespawnEvent event) {
+        Player player = event.getPlayer();
+        guardManager.runOnPlayer(player, () -> guardManager.onPlayerRespawn(player));
     }
 }

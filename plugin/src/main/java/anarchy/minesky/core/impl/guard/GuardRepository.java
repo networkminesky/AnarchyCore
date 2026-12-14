@@ -13,6 +13,8 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 public final class GuardRepository {
 
@@ -45,29 +47,65 @@ public final class GuardRepository {
         }, callback);
     }
 
-    public List<GuardHistoryEntry> getHistory(UUID uuid) {
-        if (!isActive()) {
-            return List.of();
+    public void getHistoryAsync(UUID uuid, Consumer<List<GuardHistoryEntry>> onResult) {
+        if (uuid == null || onResult == null) {
+            return;
         }
-        List<GuardHistoryEntry> result = database.querySync(connection -> selectHistory(connection, uuid));
-        return result != null ? result : List.of();
+        if (!isActive()) {
+            onResult.accept(List.of());
+            return;
+        }
+        database.queryAsync(
+                connection -> selectHistory(connection, uuid),
+                (value, error) -> {
+                    if (error != null) {
+                        plugin.getLogger().warning("Guard: falha ao ler histórico: " + error.getMessage());
+                        onResult.accept(List.of());
+                        return;
+                    }
+                    onResult.accept(value != null ? value : List.of());
+                });
     }
 
-    public int getStrikes(UUID uuid) {
-        if (!isActive()) {
-            return 0;
+    public void getStrikesAsync(UUID uuid, IntConsumer onResult) {
+        if (uuid == null || onResult == null) {
+            return;
         }
-        Integer strikes = database.querySync(connection -> selectStrikes(connection, uuid));
-        return strikes != null ? strikes : 0;
+        if (!isActive()) {
+            onResult.accept(0);
+            return;
+        }
+        database.queryAsync(
+                connection -> selectStrikes(connection, uuid),
+                (value, error) -> {
+                    if (error != null) {
+                        plugin.getLogger().warning("Guard: falha ao ler strikes: " + error.getMessage());
+                        onResult.accept(0);
+                        return;
+                    }
+                    onResult.accept(value != null ? value : 0);
+                });
     }
 
-    public int incrementStrikes(UUID uuid) {
+    public void incrementStrikesAsync(UUID uuid, IntConsumer onResult) {
+        if (uuid == null || onResult == null) {
+            return;
+        }
         if (!isActive()) {
             plugin.getLogger().warning("Guard: strike não persistido — database inativa.");
-            return 1;
+            onResult.accept(1);
+            return;
         }
-        Integer strikes = database.querySync(connection -> upsertIncrementStrikes(connection, uuid));
-        return strikes != null ? strikes : 1;
+        database.queryAsync(
+                connection -> upsertIncrementStrikes(connection, uuid),
+                (value, error) -> {
+                    if (error != null) {
+                        plugin.getLogger().warning("Guard: falha ao incrementar strikes: " + error.getMessage());
+                        onResult.accept(1);
+                        return;
+                    }
+                    onResult.accept(value != null ? value : 1);
+                });
     }
 
     private static void insertHistory(Connection connection, UUID uuid, GuardHistoryEntry entry) throws SQLException {

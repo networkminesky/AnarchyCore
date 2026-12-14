@@ -7,6 +7,8 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.concurrent.CompletableFuture;
+
 public final class CommandPlayers {
 
     private static volatile PlayerLookup lookup = new PlayerLookup(null);
@@ -29,6 +31,10 @@ public final class CommandPlayers {
 
     public static PlayerLookupResult resolveOnline(CommandSender sender, String name) {
         return lookup.resolveOnline(sender, name);
+    }
+
+    public static CompletableFuture<PlayerLookupResult> resolveAnyAsync(CommandSender sender, String name) {
+        return lookup.resolveAnyAsync(sender, name);
     }
 
     public static @Nullable OfflinePlayer resolveOffline(String name) {

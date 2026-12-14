@@ -4,6 +4,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
+import java.util.Collection;
 import java.util.function.IntConsumer;
 
 /**
@@ -19,6 +20,8 @@ interface FogNametagIntegration {
     default void stop() {}
 
     default void onVisibilityChanged(Player target) {}
+
+    default void refreshAll(Collection<? extends Player> players) {}
 
     default void floatTag(Player viewer, Player target, IntConsumer onSpawned) {}
 

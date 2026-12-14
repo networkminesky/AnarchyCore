@@ -71,6 +71,9 @@ public final class AnarchyCoreCommand implements CommandExecutor, TabCompleter {
         if (args[0].equalsIgnoreCase("guard")) {
             return guardCommandHandler.handle(sender, args);
         }
+        if (args[0].equalsIgnoreCase("fog")) {
+            return guardCommandHandler.handleFog(sender, args);
+        }
         if (args[0].equalsIgnoreCase("kits")) {
             return kitsCommandHandler.handle(sender, args);
         }
@@ -104,6 +107,7 @@ public final class AnarchyCoreCommand implements CommandExecutor, TabCompleter {
             }
             if (sender.hasPermission(GuardCommandHandler.PERMISSION)) {
                 options.add("guard");
+                options.add("fog");
             }
             if (sender.hasPermission(KitManager.ADMIN_PERMISSION)) {
                 options.add("kits");

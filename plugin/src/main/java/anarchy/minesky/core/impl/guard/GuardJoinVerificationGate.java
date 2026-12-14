@@ -4,11 +4,14 @@ import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -16,6 +19,11 @@ import java.util.logging.Logger;
 /**
  * Rastreia se a verificação de join do GUARD ainda está em andamento.
  * Separado do {@link GuardManager} para evitar acoplar diálogos ao PacketEvents.
+ *
+ * <p>Toda transição é feita sob o monitor do {@link PlayerGate} e carrega uma
+ * geração monotônica. Uma conclusão de uma geração antiga nunca altera o estado
+ * da geração corrente; isso elimina as regressões {@code COMPLETED -> IN_PROGRESS}
+ * causadas por tarefas atrasadas de join/safety.</p>
  */
 public final class GuardJoinVerificationGate {
 
@@ -26,14 +34,30 @@ public final class GuardJoinVerificationGate {
         COMPLETED
     }
 
+    private static final int MAX_DEFER_ATTEMPTS = 60;
+    private static final long DEFER_INTERVAL_TICKS = 10L;
+
+    private static final class PlayerGate {
+        private final UUID uuid;
+        private final AtomicInteger generation = new AtomicInteger();
+        private final AtomicReference<ScheduledTask> safetyTask = new AtomicReference<>();
+        private final CopyOnWriteArrayList<WelcomeCallback> callbacks = new CopyOnWriteArrayList<>();
+        private volatile State state;
+        private volatile String playerName;
+
+        private PlayerGate(UUID uuid) {
+            this.uuid = uuid;
+        }
+    }
+
+    private record WelcomeCallback(Player player, Runnable action) {}
+
     private final Plugin plugin;
     private final Logger logger;
-    private final Map<UUID, State> states = new ConcurrentHashMap<>();
-    private final Map<UUID, Integer> cycles = new ConcurrentHashMap<>();
-    private final Map<UUID, List<Runnable>> completeCallbacks = new ConcurrentHashMap<>();
-    private final Map<UUID, ScheduledTask> safetyTasks = new ConcurrentHashMap<>();
+    private final Map<UUID, PlayerGate> gates = new ConcurrentHashMap<>();
     private volatile Predicate<UUID> activeSessionCheck = uuid -> false;
     private volatile boolean debugLogging;
+    private volatile boolean shuttingDown;
 
     public GuardJoinVerificationGate(Plugin plugin) {
         this.plugin = plugin;
@@ -52,7 +76,16 @@ public final class GuardJoinVerificationGate {
         if (uuid == null) {
             return null;
         }
-        return states.get(uuid);
+        PlayerGate gate = gates.get(uuid);
+        return gate != null ? gate.state : null;
+    }
+
+    public int currentGeneration(UUID uuid) {
+        if (uuid == null) {
+            return 0;
+        }
+        PlayerGate gate = gates.get(uuid);
+        return gate != null ? gate.generation.get() : 0;
     }
 
     public String stateLabel(UUID uuid) {
@@ -64,80 +97,123 @@ public final class GuardJoinVerificationGate {
         if (uuid == null) {
             return true;
         }
-        State state = states.get(uuid);
+        PlayerGate gate = gates.get(uuid);
+        if (gate == null) {
+            return true;
+        }
+        State state = gate.state;
         return state == null || state == State.NOT_REQUIRED || state == State.COMPLETED;
     }
 
-    public void prepareJoin(Player player, boolean verificationRequired) {
-        if (player == null) {
-            return;
+    /**
+     * Prepara o gate para um novo join. Abre uma geração nova, invalidando
+     * qualquer sessão/safety de uma conexão anterior.
+     *
+     * @return geração aberta (0 se ignorado)
+     */
+    public int prepareJoin(Player player, boolean verificationRequired) {
+        if (player == null || shuttingDown) {
+            return 0;
         }
-        UUID uuid = player.getUniqueId();
-        cancelSafety(uuid);
-        completeCallbacks.remove(uuid);
-        if (verificationRequired) {
-            forceState(uuid, player.getName(), State.PENDING, "prepareJoin verification required");
-            return;
+        PlayerGate gate = gate(player.getUniqueId());
+        synchronized (gate) {
+            cancelSafetyLocked(gate);
+            gate.callbacks.clear();
+            int generation = gate.generation.incrementAndGet();
+            gate.playerName = player.getName();
+            gate.state = verificationRequired ? State.PENDING : State.NOT_REQUIRED;
+            debug(gate, "prepareJoin -> " + gate.state + " (generation=" + generation + ")");
+            return generation;
         }
-        markNotRequired(uuid, "prepareJoin verification skipped");
     }
 
-    void markNotRequired(UUID uuid) {
+    public void markNotRequired(UUID uuid) {
         markNotRequired(uuid, "verification not required");
     }
 
-    void markNotRequired(UUID uuid, String reason) {
+    public void markNotRequired(UUID uuid, String reason) {
         if (uuid == null) {
             return;
         }
-        cancelSafety(uuid);
-        if (transition(uuid, null, State.NOT_REQUIRED, reason)) {
-            dispatchComplete(uuid);
-        }
+        complete(uuid, currentGeneration(uuid), State.NOT_REQUIRED, null, reason);
     }
 
     public void markPending(Player player) {
-        if (player == null) {
+        if (player == null || shuttingDown) {
             return;
         }
-        UUID uuid = player.getUniqueId();
-        cancelSafety(uuid);
-        transition(uuid, player.getName(), State.PENDING, "markPending");
-    }
-
-    public void markInProgress(UUID uuid) {
-        markInProgress(uuid, null, "markInProgress");
-    }
-
-    public void markInProgress(UUID uuid, String playerName, String reason) {
-        if (uuid == null) {
-            return;
+        PlayerGate gate = gate(player.getUniqueId());
+        synchronized (gate) {
+            cancelSafetyLocked(gate);
+            int generation = gate.generation.incrementAndGet();
+            gate.playerName = player.getName();
+            gate.state = State.PENDING;
+            debug(gate, "markPending -> PENDING (generation=" + generation + ")");
         }
-        transition(uuid, playerName, State.IN_PROGRESS, reason);
     }
 
     /**
      * Abre um ciclo novo de verificação (join ou {@code /guard check}).
-     * Sai de qualquer estado, inclusive {@code COMPLETED}, sem passar por {@code null}
-     * — estado ausente libera o welcome.
+     * Sai de qualquer estado, inclusive {@code COMPLETED}, sem passar por
+     * {@code null} — estado ausente libera o welcome.
      *
-     * @return id do ciclo, usado para ignorar safety de um ciclo anterior
+     * @return geração do ciclo, usada para ignorar conclusões/safety antigas
      */
     public int beginCycle(UUID uuid, String playerName, String reason) {
-        if (uuid == null) {
-            return 0;
+        if (uuid == null || shuttingDown) {
+            return currentGeneration(uuid);
         }
-        cancelSafety(uuid);
-        int cycle = cycles.merge(uuid, 1, Integer::sum);
-        forceState(uuid, playerName, State.IN_PROGRESS, reason);
-        return cycle;
+        PlayerGate gate = gate(uuid);
+        synchronized (gate) {
+            cancelSafetyLocked(gate);
+            int generation = gate.generation.incrementAndGet();
+            gate.playerName = playerName;
+            gate.state = State.IN_PROGRESS;
+            debug(gate, "beginCycle -> IN_PROGRESS (generation=" + generation + ", " + reason + ")");
+            return generation;
+        }
     }
 
     public int cycle(UUID uuid) {
-        if (uuid == null) {
-            return 0;
+        return currentGeneration(uuid);
+    }
+
+    /**
+     * Conclui a geração informada. Só aplica se {@code generation} ainda for a
+     * geração corrente do jogador.
+     *
+     * @return {@code true} se a conclusão pertence à geração corrente
+     */
+    public boolean complete(UUID uuid, int generation, State target, String playerName, String reason) {
+        if (uuid == null || shuttingDown) {
+            return false;
         }
-        return cycles.getOrDefault(uuid, 0);
+        if (target != State.COMPLETED && target != State.NOT_REQUIRED) {
+            return false;
+        }
+        PlayerGate gate = gate(uuid);
+        synchronized (gate) {
+            int current = gate.generation.get();
+            if (current != generation) {
+                debug(gate, "complete ignored; generation " + generation + " superseded by " + current
+                        + " (" + reason + ")");
+                return false;
+            }
+            if (gate.state != target) {
+                State before = gate.state;
+                gate.state = target;
+                if (playerName != null && !playerName.isBlank()) {
+                    gate.playerName = playerName;
+                }
+                debug(gate, formatState(before) + " -> " + target + " (generation=" + generation + ", " + reason + ")");
+            } else {
+                debug(gate, "state unchanged " + target + " (generation=" + generation + ", " + reason + ")");
+            }
+            // Uma conclusão terminal torna o safety desnecessário; evita tasks órfãs.
+            cancelSafetyLocked(gate);
+        }
+        drainCallbacks(gate);
+        return true;
     }
 
     public void markCompleted(UUID uuid) {
@@ -148,70 +224,78 @@ public final class GuardJoinVerificationGate {
         if (uuid == null) {
             return;
         }
-        if (!transition(uuid, playerName, State.COMPLETED, reason)) {
-            return;
-        }
-        dispatchComplete(uuid);
+        complete(uuid, currentGeneration(uuid), State.COMPLETED, playerName, reason);
     }
 
-    public void scheduleSafetyRelease(Player player, long delayTicks, int expectedCycle, Runnable onRelease) {
-        if (player == null || delayTicks < 1L || onRelease == null) {
+    public void scheduleSafetyRelease(Player player, long delayTicks, int expectedGeneration, Runnable onRelease) {
+        if (player == null || delayTicks < 1L || onRelease == null || shuttingDown) {
             return;
         }
         UUID uuid = player.getUniqueId();
-        cancelSafety(uuid);
-        debug(player, "scheduling safety release in " + delayTicks + " tick(s) cycle=" + expectedCycle);
-        ScheduledTask task = player.getScheduler().runDelayed(
-                plugin,
-                scheduled -> {
-                    safetyTasks.remove(uuid, scheduled);
-                    if (cycle(uuid) != expectedCycle) {
-                        debug(player, "safety release skipped; cycle " + expectedCycle + " superseded by " + cycle(uuid));
-                        return;
-                    }
-                    if (!blocksWelcomeDialog(uuid)) {
-                        debug(player, "safety release skipped; gate already open (state=" + stateLabel(uuid) + ")");
-                        return;
-                    }
-                    logger.warning("[GuardGate] "
-                            + player.getName()
-                            + ": safety release forcing completion (state="
-                            + stateLabel(uuid)
-                            + ", cycle="
-                            + expectedCycle
-                            + ", activeSession="
-                            + activeSessionCheck.test(uuid)
-                            + ")");
-                    onRelease.run();
-                    if (cycle(uuid) == expectedCycle) {
-                        markCompleted(uuid, player.getName(), "safety timeout");
-                    }
-                },
-                null,
-                delayTicks);
-        safetyTasks.put(uuid, task);
+        PlayerGate gate = gate(uuid);
+        synchronized (gate) {
+            cancelSafetyLocked(gate);
+        }
+        debug(gate, "scheduling safety release in " + delayTicks + " tick(s) generation=" + expectedGeneration);
+        ScheduledTask task;
+        try {
+            task = player.getScheduler().runDelayed(
+                    plugin,
+                    scheduled -> {
+                        gate.safetyTask.compareAndSet(scheduled, null);
+                        if (shuttingDown) {
+                            return;
+                        }
+                        if (gate.generation.get() != expectedGeneration) {
+                            debug(gate, "safety release skipped; generation " + expectedGeneration
+                                    + " superseded by " + gate.generation.get());
+                            return;
+                        }
+                        if (!blocksWelcomeDialog(uuid)) {
+                            debug(gate, "safety release skipped; gate already open (state=" + stateLabel(uuid) + ")");
+                            return;
+                        }
+                        logger.warning("[GuardGate] " + label(gate, player.getName())
+                                + ": safety release forcing completion (state=" + stateLabel(uuid)
+                                + ", generation=" + expectedGeneration
+                                + ", activeSession=" + activeSessionCheck.test(uuid) + ")");
+                        onRelease.run();
+                        complete(uuid, expectedGeneration, State.COMPLETED, player.getName(), "safety timeout");
+                    },
+                    null,
+                    delayTicks);
+        } catch (Throwable error) {
+            logger.log(Level.WARNING, "[GuardGate] falha ao agendar safety release", error);
+            return;
+        }
+        ScheduledTask previous = gate.safetyTask.getAndSet(task);
+        if (previous != null && previous != task) {
+            previous.cancel();
+        }
     }
 
     public void clear(UUID uuid) {
         if (uuid == null) {
             return;
         }
-        cancelSafety(uuid);
-        states.remove(uuid);
-        cycles.remove(uuid);
-        completeCallbacks.remove(uuid);
+        PlayerGate gate = gates.remove(uuid);
+        if (gate != null) {
+            synchronized (gate) {
+                cancelSafetyLocked(gate);
+                gate.callbacks.clear();
+            }
+        }
     }
 
     public void shutdown() {
-        for (ScheduledTask task : safetyTasks.values()) {
-            if (task != null) {
-                task.cancel();
+        shuttingDown = true;
+        for (PlayerGate gate : gates.values()) {
+            synchronized (gate) {
+                cancelSafetyLocked(gate);
+                gate.callbacks.clear();
             }
         }
-        safetyTasks.clear();
-        states.clear();
-        cycles.clear();
-        completeCallbacks.clear();
+        gates.clear();
     }
 
     public boolean blocksWelcomeDialog(UUID uuid) {
@@ -219,148 +303,130 @@ public final class GuardJoinVerificationGate {
     }
 
     public void runWhenWelcomeAllowed(Player player, Runnable action) {
-        if (player == null || action == null) {
+        if (player == null || action == null || shuttingDown) {
             return;
         }
         UUID uuid = player.getUniqueId();
         if (isWelcomeReleased(uuid) && !activeSessionCheck.test(uuid)) {
-            debug(player, "welcome allowed immediately (state=" + stateLabel(uuid) + ")");
+            debug(uuid, player.getName(), "welcome allowed immediately (state=" + stateLabel(uuid) + ")");
             runOnPlayerThread(player, action);
             return;
         }
-        debug(player, "welcome waiting for guard (state=" + stateLabel(uuid) + ")");
-        enqueueWelcome(player, uuid, action);
+        debug(uuid, player.getName(), "welcome waiting for guard (state=" + stateLabel(uuid) + ")");
+        gate(uuid).callbacks.add(new WelcomeCallback(player, action));
     }
 
-    private void enqueueWelcome(Player player, UUID uuid, Runnable action) {
-        completeCallbacks
-                .computeIfAbsent(uuid, ignored -> new CopyOnWriteArrayList<>())
-                .add(() -> {
-                    if (!player.isOnline()) {
-                        return;
-                    }
-                    if (!isWelcomeReleased(uuid) || activeSessionCheck.test(uuid)) {
-                        debug(player, "welcome callback deferred; guard still active (state=" + stateLabel(uuid) + ")");
-                        enqueueWelcome(player, uuid, action);
-                        return;
-                    }
-                    debug(player, "welcome callback released (state=" + stateLabel(uuid) + ")");
-                    runOnPlayerThread(player, action);
-                });
-    }
-
-    private boolean transition(UUID uuid, String playerName, State target, String reason) {
-        State before = states.get(uuid);
-        if (before == target) {
-            debug(uuid, playerName, "state unchanged " + target + " (" + reason + ")");
-            return target == State.COMPLETED || target == State.NOT_REQUIRED;
-        }
-        if (isTerminal(before) && (target == State.PENDING || target == State.IN_PROGRESS)) {
-            logger.warning("[GuardGate] "
-                    + label(uuid, playerName)
-                    + ": rejected regression "
-                    + stateLabel(uuid)
-                    + " -> "
-                    + target
-                    + " ("
-                    + reason
-                    + ")");
-            return false;
-        }
-        states.put(uuid, target);
-        if (debugLogging) {
-            logger.info("[GuardGate] "
-                    + label(uuid, playerName)
-                    + ": "
-                    + formatState(before)
-                    + " -> "
-                    + target
-                    + " ("
-                    + reason
-                    + ")");
-        }
-        return true;
-    }
-
-    private void forceState(UUID uuid, String playerName, State target, String reason) {
-        State before = states.put(uuid, target);
-        if (before == target) {
-            debug(uuid, playerName, "state unchanged " + target + " (" + reason + ")");
+    private void drainCallbacks(PlayerGate gate) {
+        List<WelcomeCallback> pending = new ArrayList<>(gate.callbacks);
+        gate.callbacks.clear();
+        if (pending.isEmpty()) {
             return;
         }
-        if (debugLogging) {
-            logger.info("[GuardGate] "
-                    + label(uuid, playerName)
-                    + ": "
-                    + formatState(before)
-                    + " -> "
-                    + target
-                    + " ("
-                    + reason
-                    + ")");
+        debug(gate, "dispatching " + pending.size() + " welcome callback(s) (state=" + formatState(gate.state) + ")");
+        for (WelcomeCallback callback : pending) {
+            runOnPlayerThread(callback.player(), () -> tryRunWelcome(callback, 0));
         }
     }
 
-    private static boolean isTerminal(State state) {
-        return state == State.COMPLETED || state == State.NOT_REQUIRED;
-    }
-
-    private static String formatState(State state) {
-        return state == null ? "none" : state.name();
-    }
-
-    private static String label(UUID uuid, String playerName) {
-        if (playerName != null && !playerName.isBlank()) {
-            return playerName;
+    private void tryRunWelcome(WelcomeCallback callback, int attempt) {
+        if (shuttingDown) {
+            return;
         }
-        return uuid != null ? uuid.toString() : "?";
-    }
-
-    private void runOnPlayerThread(Player player, Runnable action) {
-        player.getScheduler().run(plugin, task -> {
+        Player player = callback.player();
+        if (player == null || !player.isOnline()) {
+            return;
+        }
+        UUID uuid = player.getUniqueId();
+        if (isWelcomeReleased(uuid) && !activeSessionCheck.test(uuid)) {
             try {
-                action.run();
+                callback.action().run();
             } catch (Throwable error) {
                 logger.log(Level.SEVERE, "[GuardGate] Falha ao executar callback de welcome", error);
             }
-        }, null);
-    }
-
-    private void dispatchComplete(UUID uuid) {
-        List<Runnable> callbacks = completeCallbacks.remove(uuid);
-        if (callbacks == null || callbacks.isEmpty()) {
-            debug(uuid, null, "no welcome callbacks to dispatch (state=" + stateLabel(uuid) + ")");
             return;
         }
-        debug(uuid, null, "dispatching " + callbacks.size() + " welcome callback(s) (state=" + stateLabel(uuid) + ")");
-        for (Runnable callback : callbacks) {
-            try {
-                callback.run();
-            } catch (Throwable error) {
-                logger.log(Level.WARNING, "[GuardGate] callback pós-verificação falhou", error);
-            }
+        if (attempt >= MAX_DEFER_ATTEMPTS) {
+            logger.warning("[GuardGate] " + player.getName()
+                    + ": welcome callback descartado após " + attempt
+                    + " tentativas (state=" + stateLabel(uuid)
+                    + ", activeSession=" + activeSessionCheck.test(uuid) + ")");
+            return;
+        }
+        deferWelcome(callback, attempt + 1);
+    }
+
+    private void deferWelcome(WelcomeCallback callback, int attempt) {
+        Player player = callback.player();
+        if (player == null || !player.isOnline() || shuttingDown) {
+            return;
+        }
+        try {
+            player.getScheduler().runDelayed(
+                    plugin,
+                    task -> tryRunWelcome(callback, attempt),
+                    null,
+                    DEFER_INTERVAL_TICKS);
+        } catch (Throwable error) {
+            logger.log(Level.WARNING, "[GuardGate] falha ao reagendar callback de welcome", error);
         }
     }
 
-    private void cancelSafety(UUID uuid) {
-        ScheduledTask task = safetyTasks.remove(uuid);
+    private void runOnPlayerThread(Player player, Runnable action) {
+        if (player == null || action == null || shuttingDown) {
+            return;
+        }
+        try {
+            player.getScheduler().run(plugin, task -> {
+                if (shuttingDown || !player.isOnline()) {
+                    return;
+                }
+                try {
+                    action.run();
+                } catch (Throwable error) {
+                    logger.log(Level.SEVERE, "[GuardGate] Falha ao executar callback de welcome", error);
+                }
+            }, null);
+        } catch (Throwable error) {
+            logger.log(Level.WARNING, "[GuardGate] falha ao agendar callback de welcome", error);
+        }
+    }
+
+    private void cancelSafetyLocked(PlayerGate gate) {
+        ScheduledTask task = gate.safetyTask.getAndSet(null);
         if (task != null) {
             task.cancel();
-            debug(uuid, null, "safety release cancelled");
+            debug(gate, "safety release cancelled");
         }
     }
 
-    private void debug(Player player, String message) {
-        if (!debugLogging || player == null) {
-            return;
-        }
-        logger.info("[GuardGate] " + player.getName() + ": " + message);
+    private PlayerGate gate(UUID uuid) {
+        return gates.computeIfAbsent(uuid, PlayerGate::new);
     }
 
     private void debug(UUID uuid, String playerName, String message) {
         if (!debugLogging) {
             return;
         }
-        logger.info("[GuardGate] " + label(uuid, playerName) + ": " + message);
+        logger.info("[GuardGate] " + (playerName != null && !playerName.isBlank()
+                ? playerName
+                : uuid != null ? uuid.toString() : "?") + ": " + message);
+    }
+
+    private void debug(PlayerGate gate, String message) {
+        debug(gate.uuid, gate.playerName, message);
+    }
+
+    private static String label(PlayerGate gate, String playerName) {
+        if (playerName != null && !playerName.isBlank()) {
+            return playerName;
+        }
+        if (gate != null && gate.playerName != null && !gate.playerName.isBlank()) {
+            return gate.playerName;
+        }
+        return gate != null ? gate.uuid.toString() : "?";
+    }
+
+    private static String formatState(State state) {
+        return state == null ? "none" : state.name();
     }
 }

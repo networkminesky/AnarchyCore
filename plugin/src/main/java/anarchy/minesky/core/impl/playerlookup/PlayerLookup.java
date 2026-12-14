@@ -90,16 +90,16 @@ public final class PlayerLookup {
             return CompletableFuture.completedFuture(new PlayerLookupResult.NotFound(query));
         }
 
-        List<PlayerLookupResolution.Candidate> batch = collectOfflineCandidates(query);
         if (database == null || !database.isActive()) {
-            return CompletableFuture.completedFuture(pickOffline(query, batch));
+            return CompletableFuture.completedFuture(pickOffline(query, collectOfflineCandidates(query)));
         }
 
-        return database.submit(connection -> searchDatabase(connection, query))
-                .thenApply(dbMatches -> {
-                    batch.addAll(dbMatches);
-                    return pickOffline(query, batch);
-                });
+        // O scan local de OfflinePlayers e a consulta SQL rodam no executor do banco.
+        return database.submit(connection -> {
+            List<PlayerLookupResolution.Candidate> batch = new ArrayList<>(collectOfflineCandidates(query));
+            batch.addAll(searchDatabase(connection, query));
+            return pickOffline(query, batch);
+        });
     }
 
     private PlayerLookupResult pickOffline(String query, List<PlayerLookupResolution.Candidate> candidates) {

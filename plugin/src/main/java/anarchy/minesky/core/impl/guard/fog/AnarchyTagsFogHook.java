@@ -7,6 +7,7 @@ import org.bukkit.plugin.Plugin;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.Collection;
 import java.util.function.IntConsumer;
 
 /**
@@ -130,6 +131,34 @@ final class AnarchyTagsFogHook implements FogNametagIntegration {
             refreshTag.invoke(api, target);
         } catch (ReflectiveOperationException error) {
             plugin.getLogger().warning("[AnarchyGuard] Falha ao atualizar tag do AnarchyTags: " + error.getMessage());
+        }
+    }
+
+    @Override
+    public void refreshAll(Collection<? extends Player> players) {
+        if (players == null || players.isEmpty()) {
+            return;
+        }
+        for (Player player : players) {
+            if (player == null || !player.isOnline()) {
+                continue;
+            }
+            try {
+                player.getScheduler().run(plugin, task -> {
+                    if (!player.isOnline() || !plugin.isEnabled()) {
+                        return;
+                    }
+                    try {
+                        refreshVisibilityFor.invoke(api, player);
+                        refreshTag.invoke(api, player);
+                    } catch (ReflectiveOperationException error) {
+                        plugin.getLogger().warning("[AnarchyGuard] Falha ao atualizar tag do AnarchyTags: "
+                                + error.getMessage());
+                    }
+                }, null);
+            } catch (Throwable error) {
+                plugin.getLogger().warning("[AnarchyGuard] Falha ao agendar refresh de tag: " + error.getMessage());
+            }
         }
     }
 

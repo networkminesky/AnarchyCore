@@ -1,6 +1,7 @@
 package anarchy.minesky.core.impl.guard;
 
 import com.github.retrooper.packetevents.util.Vector3i;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -15,20 +16,29 @@ final class GuardSession {
 
     private final UUID playerId;
     private final String trigger;
+    private final UUID worldId;
+    private final String nonce;
+    private final Vector3i signPosition;
     private final List<SignBatch> batches = new ArrayList<>();
-    private int cycle;
+    private final List<GuardProbe> detected = new ArrayList<>();
+    private volatile int generation;
     private int batchIndex;
     private Phase phase = Phase.WAITING_RESPONSE;
-    private final List<GuardProbe> detected = new ArrayList<>();
-    private long startedAtMillis = System.currentTimeMillis();
+    private volatile ScheduledTask timeoutTask;
+    private volatile boolean timeoutCancelled;
+    private volatile boolean signSent;
+    private volatile boolean signReverted;
 
-    GuardSession(UUID playerId, String trigger) {
+    GuardSession(UUID playerId, String trigger, UUID worldId, String nonce, Vector3i signPosition) {
         this.playerId = playerId;
         this.trigger = trigger;
+        this.worldId = worldId;
+        this.nonce = nonce;
+        this.signPosition = signPosition;
     }
 
-    void addBatch(Vector3i position, List<GuardProbe> probes) {
-        batches.add(new SignBatch(position, List.copyOf(probes)));
+    void addBatch(SignBatch batch) {
+        batches.add(batch);
     }
 
     boolean hasMoreBatches() {
@@ -63,12 +73,24 @@ final class GuardSession {
         return trigger;
     }
 
-    int cycle() {
-        return cycle;
+    UUID worldId() {
+        return worldId;
     }
 
-    void assignCycle(int cycle) {
-        this.cycle = cycle;
+    String nonce() {
+        return nonce;
+    }
+
+    Vector3i signPosition() {
+        return signPosition;
+    }
+
+    int generation() {
+        return generation;
+    }
+
+    void assignGeneration(int generation) {
+        this.generation = generation;
     }
 
     Phase phase() {
@@ -89,9 +111,50 @@ final class GuardSession {
         }
     }
 
-    long startedAtMillis() {
-        return startedAtMillis;
+    synchronized void beginTimeout() {
+        ScheduledTask task = timeoutTask;
+        timeoutTask = null;
+        timeoutCancelled = false;
+        if (task != null) {
+            task.cancel();
+        }
     }
 
-    record SignBatch(Vector3i position, List<GuardProbe> probes) {}
+    synchronized void setTimeoutTask(ScheduledTask task) {
+        if (timeoutCancelled) {
+            if (task != null) {
+                task.cancel();
+            }
+            return;
+        }
+        this.timeoutTask = task;
+    }
+
+    synchronized void cancelTimeout() {
+        timeoutCancelled = true;
+        ScheduledTask task = timeoutTask;
+        timeoutTask = null;
+        if (task != null) {
+            task.cancel();
+        }
+    }
+
+    void markSignSent() {
+        signSent = true;
+        signReverted = false;
+    }
+
+    boolean signSent() {
+        return signSent;
+    }
+
+    boolean signReverted() {
+        return signReverted;
+    }
+
+    void markSignReverted() {
+        signReverted = true;
+    }
+
+    record SignBatch(UUID worldId, Vector3i position, List<GuardProbe> probes, String nonce) {}
 }
