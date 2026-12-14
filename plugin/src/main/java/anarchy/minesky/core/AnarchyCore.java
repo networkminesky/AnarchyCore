@@ -54,6 +54,7 @@ import anarchy.minesky.core.impl.warps.WarpManager;
 import anarchy.minesky.core.impl.warps.WarpSettings;
 import anarchy.minesky.core.impl.warps.WarpStorage;
 import anarchy.minesky.core.listener.*;
+import anarchy.minesky.core.api.player.PlayerPingResolver;
 import anarchy.minesky.core.impl.homes.HomeManager;
 import anarchy.minesky.core.impl.homes.HomeRepository;
 import anarchy.minesky.core.impl.homes.HomeSettings;
@@ -202,6 +203,7 @@ public final class AnarchyCore extends JavaPlugin {
     private PlayerPresenceTracker playerPresenceTracker;
     private PlayerLookup playerLookup;
     private StaffInventoryService staffInventoryService;
+    private BedrockPingListener bedrockPingListener;
 
     @Override
     public void onEnable() {
@@ -431,6 +433,8 @@ public final class AnarchyCore extends JavaPlugin {
         registerCommands();
 
         getServer().getPluginManager().registerEvents(new PlayerEvents(), this);
+        this.bedrockPingListener = new BedrockPingListener();
+        getServer().getMessenger().registerIncomingPluginChannel(this, BedrockPingListener.CHANNEL, bedrockPingListener);
         getServer().getPluginManager().registerEvents(new FriendsJoinListener(friendsManager), this);
         getServer().getPluginManager().registerEvents(
                 new PlayerPreferencesListener(this, playerPreferencesService, escMenuRuntime, playerDataApi, tpaManager),
@@ -693,6 +697,11 @@ public final class AnarchyCore extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (bedrockPingListener != null) {
+            getServer().getMessenger().unregisterIncomingPluginChannel(this, BedrockPingListener.CHANNEL, bedrockPingListener);
+            bedrockPingListener = null;
+        }
+        PlayerPingResolver.clearBedrockPings();
         if (blockManager != null) {
             blockManager.shutdown();
             blockManager = null;

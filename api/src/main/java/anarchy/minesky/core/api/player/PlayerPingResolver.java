@@ -4,11 +4,16 @@ import org.bukkit.entity.Player;
 
 import java.lang.reflect.Method;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Ping unificado: Bedrock via Geyser {@code GeyserConnection#ping()}, Java via {@link Player#getPing()}.
+ * Ping unificado: Bedrock via MineSkyProxy (canal {@code minesky:bedrockping}) ou Geyser,
+ * Java via {@link Player#getPing()}.
  */
 public final class PlayerPingResolver {
+
+    private static final long BEDROCK_PING_MAX_AGE_MS = 30_000L;
+    private static final ConcurrentHashMap<UUID, BedrockPing> BEDROCK_PINGS = new ConcurrentHashMap<>();
 
     private static Boolean geyserAvailable;
     private static Method geyserApiMethod;
@@ -22,11 +27,54 @@ public final class PlayerPingResolver {
         if (player == null) {
             return 0;
         }
-        Integer geyserPing = resolveGeyserPing(player.getUniqueId());
+        UUID uuid = player.getUniqueId();
+        Integer bedrockPing = resolveBedrockPing(uuid);
+        if (bedrockPing != null) {
+            return bedrockPing;
+        }
+        Integer geyserPing = resolveGeyserPing(uuid);
         if (geyserPing != null) {
             return geyserPing;
         }
         return Math.max(0, player.getPing());
+    }
+
+    /**
+     * Atualiza o ping reportado pelo MineSkyProxy para um jogador Bedrock.
+     */
+    public static void updateBedrockPing(UUID uuid, int ping) {
+        if (uuid == null || ping <= 0) {
+            return;
+        }
+        BEDROCK_PINGS.put(uuid, new BedrockPing(ping, System.currentTimeMillis()));
+    }
+
+    public static void removeBedrockPing(UUID uuid) {
+        if (uuid != null) {
+            BEDROCK_PINGS.remove(uuid);
+        }
+    }
+
+    public static void clearBedrockPings() {
+        BEDROCK_PINGS.clear();
+    }
+
+    private static Integer resolveBedrockPing(UUID uuid) {
+        if (uuid == null) {
+            return null;
+        }
+        BedrockPing entry = BEDROCK_PINGS.get(uuid);
+        if (entry == null) {
+            return null;
+        }
+        if (System.currentTimeMillis() - entry.updatedAt > BEDROCK_PING_MAX_AGE_MS) {
+            BEDROCK_PINGS.remove(uuid, entry);
+            return null;
+        }
+        return entry.ping > 0 ? entry.ping : null;
+    }
+
+    private record BedrockPing(int ping, long updatedAt) {
     }
 
     public static boolean isBedrockUuid(UUID uuid) {

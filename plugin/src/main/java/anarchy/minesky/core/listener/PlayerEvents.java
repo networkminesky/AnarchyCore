@@ -1,5 +1,6 @@
 package anarchy.minesky.core.listener;
 
+import anarchy.minesky.core.api.player.PlayerPingResolver;
 import anarchy.minesky.core.utils.Utils;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -24,6 +25,7 @@ public class PlayerEvents implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
         e.quitMessage(null);
+        PlayerPingResolver.removeBedrockPing(e.getPlayer().getUniqueId());
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
