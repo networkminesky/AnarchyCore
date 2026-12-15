@@ -81,10 +81,10 @@ public final class TeleportAdminCommand implements CommandExecutor, TabCompleter
             return true;
         }
 
-        if (isCoordinate(args[0])) {
+        if (args.length >= 3 && isCoordinate(args[0])) {
             return tpCoords(sender, null, args, 0);
         }
-        if (args.length >= 3 && isCoordinate(args[1])) {
+        if (args.length >= 4 && isCoordinate(args[1])) {
             return tpCoords(sender, args[0], args, 1);
         }
 
@@ -291,11 +291,14 @@ public final class TeleportAdminCommand implements CommandExecutor, TabCompleter
     }
 
     static boolean isCoordinate(String token) {
-        if (token == null || token.isEmpty()) {
+        if (token == null || token.isBlank()) {
             return false;
         }
-        char first = token.charAt(0);
-        return first == '~' || first == '-' || first == '+' || first == '.' || (first >= '0' && first <= '9');
+        String value = token.replace(',', '.').trim();
+        if (value.charAt(0) == '~') {
+            return value.length() == 1 || parseNumber(value.substring(1)) != null;
+        }
+        return parseNumber(value) != null;
     }
 
     private static String format(double value) {
@@ -378,27 +381,30 @@ public final class TeleportAdminCommand implements CommandExecutor, TabCompleter
         if (!sender.hasPermission(TP_PERMISSION) && !sender.hasPermission(OTHERS_PERMISSION)) {
             return List.of();
         }
-        if (inCoordinateArgs(args)) {
+        if (args.length >= 3 && inCoordinateArgs(args)) {
             String current = args[args.length - 1];
             return "~".startsWith(current) ? List.of("~") : List.of();
         }
         if (args.length == 1) {
+            if (args[0].startsWith("~")) {
+                return List.of("~");
+            }
             return PlayerNameTabComplete.onlineNames(sender, args, 0);
         }
         if (args.length == 2 && sender.hasPermission(OTHERS_PERMISSION)) {
+            if (args[1].startsWith("~")) {
+                return List.of("~");
+            }
             return PlayerNameTabComplete.onlineNames(sender, args, 1);
         }
         return List.of();
     }
 
     private static boolean inCoordinateArgs(String[] args) {
-        if (args.length == 0) {
+        if (args.length < 3) {
             return false;
         }
-        if (isCoordinate(args[0])) {
-            return true;
-        }
-        return args.length >= 2 && isCoordinate(args[1]);
+        return isCoordinate(args[0]) || isCoordinate(args[1]);
     }
 
     private void deny(CommandSender sender) {
