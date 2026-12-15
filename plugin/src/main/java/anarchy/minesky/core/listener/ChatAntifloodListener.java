@@ -9,15 +9,21 @@ import anarchy.minesky.core.utils.RichMessageParser;
 import anarchy.minesky.core.impl.config.MessagesManager;
 import anarchy.minesky.core.impl.feedback.FeedbackManager;
 import anarchy.minesky.core.impl.messaging.PrivateMessageService;
+import anarchy.minesky.core.impl.tags.AnarchyTagsHook;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import me.clip.placeholderapi.PlaceholderAPI;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.server.PluginDisableEvent;
+import org.bukkit.event.server.PluginEnableEvent;
 import org.bukkit.plugin.Plugin;
 
 import java.util.ArrayDeque;
@@ -38,6 +44,7 @@ public final class ChatAntifloodListener implements Listener {
     private final PrivateMessageService privateMessages;
     private final PlayerConfigAPI playerConfig;
     private final Map<UUID, Deque<Long>> recentMessages = new ConcurrentHashMap<>();
+    private final AnarchyTagsHook tagsHook;
 
     private int maxMessages = 2;
     private long windowMillis = 2000L;
@@ -53,6 +60,7 @@ public final class ChatAntifloodListener implements Listener {
         this.feedback = feedback;
         this.privateMessages = privateMessages;
         this.playerConfig = playerConfig;
+        this.tagsHook = new AnarchyTagsHook(plugin);
         reloadConfig();
     }
 
@@ -112,14 +120,15 @@ public final class ChatAntifloodListener implements Listener {
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             prefix = PlaceholderAPI.setPlaceholders(sender, "%luckperms_prefix%");
         }
-        final Component name = DialogComponentUtils.parse(prefix).append(sender.displayName());
+        final Component realName = DialogComponentUtils.parse(prefix).append(sender.displayName());
 
         String rawMessage = event.signedMessage().message();
         Component messageBody = RichMessageParser.format(sender, rawMessage);
 
         event.setCancelled(true);
 
-        Component consoleChat = buildChatLine(sender, name, messageBody, false);
+        UUID senderId = sender.getUniqueId();
+        Component consoleChat = buildChatLine(sender, realName, messageBody, false);
         Bukkit.getConsoleSender().sendMessage(consoleChat);
 
         for (Player viewer : Bukkit.getOnlinePlayers()) {
@@ -127,8 +136,30 @@ public final class ChatAntifloodListener implements Listener {
                 continue;
             }
             boolean showHead = playerConfig.getBoolean(PlayerConfigKeys.CHAT_HEADS_ENABLED, viewer);
-            viewer.sendMessage(buildChatLine(sender, name, messageBody, showHead));
+            UUID viewerId = viewer.getUniqueId();
+            Component nameForViewer = realName;
+            if (tagsHook.shouldHideIdentity(viewerId, senderId)) {
+                Component safeFallback = tagsHook.obfuscatedName(senderId);
+                if (safeFallback == null) {
+                    safeFallback = Component.text("Jogador", NamedTextColor.GRAY);
+                }
+                Component masked = tagsHook.effectiveDisplayName(viewerId, senderId, safeFallback);
+                if (masked == null) {
+                    masked = safeFallback;
+                }
+                nameForViewer = stripEvents(masked);
+            }
+            Component line = buildChatLine(sender, nameForViewer, messageBody, showHead);
+            line = tagsHook.maskHiddenNames(line, viewerId);
+            viewer.sendMessage(line);
         }
+    }
+
+    private static Component stripEvents(Component component) {
+        if (component == null) {
+            return Component.empty();
+        }
+        return component.hoverEvent((HoverEvent<?>) null).clickEvent((ClickEvent) null);
     }
 
     private Component buildChatLine(Player sender, Component name, Component messageBody, boolean showHead) {
@@ -140,6 +171,20 @@ public final class ChatAntifloodListener implements Listener {
             return head.append(Component.space()).append(open).append(name).append(close);
         }
         return open.append(name).append(close);
+    }
+
+    @EventHandler
+    public void onPluginEnable(PluginEnableEvent event) {
+        if ("AnarchyTags".equals(event.getPlugin().getName())) {
+            tagsHook.onPluginEnable();
+        }
+    }
+
+    @EventHandler
+    public void onPluginDisable(PluginDisableEvent event) {
+        if ("AnarchyTags".equals(event.getPlugin().getName())) {
+            tagsHook.onPluginDisable();
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

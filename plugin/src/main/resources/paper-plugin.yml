@@ -20,6 +20,10 @@ dependencies:
       load: BEFORE
       required: false
       join-classpath: true
+    AnarchyTags:
+      load: OMIT
+      required: false
+      join-classpath: true
 
 permissions:
   anarchycore.convite:
