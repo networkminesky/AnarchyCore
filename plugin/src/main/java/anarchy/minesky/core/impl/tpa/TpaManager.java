@@ -433,7 +433,7 @@ public final class TpaManager {
         if (requesterName == null || requesterName.isBlank()) {
             TpaRequest latest = null;
             for (TpaRequest request : list) {
-                if (latest == null || request.createdAtMillis() > latest.createdAtMillis()) {
+                if (latest == null || request.createdAtMillis() >= latest.createdAtMillis()) {
                     latest = request;
                 }
             }
