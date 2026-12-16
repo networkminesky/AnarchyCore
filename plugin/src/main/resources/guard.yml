@@ -142,6 +142,8 @@ probes:
 punishments:
   reason: "Cliente/mod proibido detectado ({probe})"
   kick-message: "&c{reason}"
+  # Envia o kick pelo proxy (canal minesky:kick) e agenda um kick local de fallback.
+  proxy-kick: true
   steps:
     - type: kick
     - type: console

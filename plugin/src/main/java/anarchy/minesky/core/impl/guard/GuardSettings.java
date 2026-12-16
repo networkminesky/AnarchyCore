@@ -56,6 +56,7 @@ public final class GuardSettings {
             String bypassPermission,
             String punishmentReason,
             String kickMessage,
+            boolean proxyKick,
             List<GuardPunishmentStep> punishmentSteps,
             Map<String, GuardProbe> probes,
             int maxHistoryEntries,
@@ -102,12 +103,14 @@ public final class GuardSettings {
 
         String punishmentReason = "Cliente/mod proibido detectado ({probe})";
         String kickMessage = "&c{reason}";
+        boolean proxyKick = true;
         List<GuardPunishmentStep> punishmentSteps = List.of(GuardPunishmentStep.kick());
 
         ConfigurationSection punishSection = config.getConfigurationSection("punishments");
         if (punishSection != null) {
             punishmentReason = punishSection.getString("reason", punishmentReason);
             kickMessage = punishSection.getString("kick-message", kickMessage);
+            proxyKick = punishSection.getBoolean("proxy-kick", true);
             punishmentSteps = loadSteps(punishSection.getConfigurationSection("steps"));
         }
 
@@ -141,6 +144,7 @@ public final class GuardSettings {
                 bypassPermission,
                 punishmentReason,
                 kickMessage,
+                proxyKick,
                 List.copyOf(punishmentSteps),
                 Collections.unmodifiableMap(new LinkedHashMap<>(probes)),
                 maxHistoryEntries,
@@ -312,6 +316,10 @@ public final class GuardSettings {
 
     public String kickMessage() {
         return snapshot().kickMessage();
+    }
+
+    public boolean proxyKick() {
+        return snapshot().proxyKick();
     }
 
     public List<GuardPunishmentStep> punishmentSteps() {

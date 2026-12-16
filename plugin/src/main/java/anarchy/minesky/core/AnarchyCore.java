@@ -435,6 +435,7 @@ public final class AnarchyCore extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new PlayerEvents(), this);
         this.bedrockPingListener = new BedrockPingListener();
         getServer().getMessenger().registerIncomingPluginChannel(this, BedrockPingListener.CHANNEL, bedrockPingListener);
+        getServer().getMessenger().registerOutgoingPluginChannel(this, anarchy.minesky.core.impl.guard.GuardManager.PROXY_KICK_CHANNEL);
         getServer().getPluginManager().registerEvents(new FriendsJoinListener(friendsManager), this);
         getServer().getPluginManager().registerEvents(
                 new PlayerPreferencesListener(this, playerPreferencesService, escMenuRuntime, playerDataApi, tpaManager),
@@ -701,6 +702,7 @@ public final class AnarchyCore extends JavaPlugin {
             getServer().getMessenger().unregisterIncomingPluginChannel(this, BedrockPingListener.CHANNEL, bedrockPingListener);
             bedrockPingListener = null;
         }
+        getServer().getMessenger().unregisterOutgoingPluginChannel(this, anarchy.minesky.core.impl.guard.GuardManager.PROXY_KICK_CHANNEL);
         PlayerPingResolver.clearBedrockPings();
         if (blockManager != null) {
             blockManager.shutdown();

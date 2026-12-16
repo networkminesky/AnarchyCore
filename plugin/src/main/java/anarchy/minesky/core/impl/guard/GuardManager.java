@@ -21,6 +21,7 @@ import com.google.gson.JsonParser;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -28,6 +29,9 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -39,6 +43,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 
 public final class GuardManager {
+
+    public static final String PROXY_KICK_CHANNEL = "minesky:kick";
+    private static final long PROXY_KICK_FALLBACK_TICKS = 10L;
 
     private enum Outcome {
         CLEAN,
@@ -924,11 +931,21 @@ public final class GuardManager {
         if (step.type() == GuardPunishmentStep.Type.KICK) {
             String kick = applyPlaceholders(settings.kickMessage(), player, primary, detectedNames, strike);
             Component message = DialogComponentUtils.parse(kick.replace("{reason}", reason));
-            runOnPlayer(player, () -> {
-                if (player.isOnline()) {
-                    player.kick(message);
-                }
-            });
+            if (settings.proxyKick()) {
+                runOnPlayer(player, () -> {
+                    if (!player.isOnline()) {
+                        return;
+                    }
+                    sendProxyKick(player, message);
+                    scheduleProxyKickFallback(player, message);
+                });
+            } else {
+                runOnPlayer(player, () -> {
+                    if (player.isOnline()) {
+                        player.kick(message);
+                    }
+                });
+            }
             return;
         }
 
@@ -942,6 +959,35 @@ public final class GuardManager {
                 Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed);
             }
         });
+    }
+
+    private void sendProxyKick(Player player, Component message) {
+        try {
+            String json = GsonComponentSerializer.gson().serialize(message);
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            try (DataOutputStream out = new DataOutputStream(bytes)) {
+                out.writeBoolean(true);
+                out.writeLong(player.getUniqueId().getMostSignificantBits());
+                out.writeLong(player.getUniqueId().getLeastSignificantBits());
+                out.writeUTF(player.getName());
+                out.writeUTF(json);
+            }
+            player.sendPluginMessage(plugin, PROXY_KICK_CHANNEL, bytes.toByteArray());
+        } catch (IOException | RuntimeException error) {
+            plugin.getLogger().log(Level.WARNING, "[AnarchyGuard] falha ao enviar proxy kick", error);
+        }
+    }
+
+    private void scheduleProxyKickFallback(Player player, Component message) {
+        try {
+            player.getScheduler().runDelayed(plugin, task -> {
+                if (player.isOnline()) {
+                    player.kick(message);
+                }
+            }, null, PROXY_KICK_FALLBACK_TICKS);
+        } catch (RuntimeException error) {
+            plugin.getLogger().log(Level.WARNING, "[AnarchyGuard] falha ao agendar fallback de kick", error);
+        }
     }
 
     private static String applyPlaceholders(
