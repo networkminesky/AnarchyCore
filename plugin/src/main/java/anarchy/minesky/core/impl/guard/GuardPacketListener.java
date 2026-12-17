@@ -44,17 +44,57 @@ public final class GuardPacketListener extends PacketListenerAbstract {
 
     private void handleSignUpdate(PacketReceiveEvent event) {
         if (!(event.getPlayer() instanceof Player player)) {
+            if (guardManager.settings().debugConsole()) {
+                plugin.getLogger().warning("[AnarchyGuard] UPDATE_SIGN recebido sem Player (uuid="
+                        + (event.getUser() != null ? event.getUser().getUUID() : "null") + ")");
+            }
             return;
         }
-        WrapperPlayClientUpdateSign packet = new WrapperPlayClientUpdateSign(event);
-        Vector3i position = packet.getBlockPosition();
-        String[] lines = packet.getTextLines();
+        Vector3i position;
+        String[] lines;
+        boolean frontText;
+        try {
+            WrapperPlayClientUpdateSign packet = new WrapperPlayClientUpdateSign(event);
+            position = packet.getBlockPosition();
+            lines = packet.getTextLines();
+            frontText = packet.isFrontText();
+        } catch (Throwable error) {
+            plugin.getLogger().warning("[AnarchyGuard] falha ao decodificar UPDATE_SIGN de "
+                    + player.getName() + ": " + error.getMessage());
+            return;
+        }
 
-        player.getScheduler().run(plugin, task -> {
-            if (player.isOnline()) {
-                guardManager.handleSignUpdate(player, position, lines);
+        if (guardManager.settings().debugConsole()) {
+            plugin.getLogger().info("[AnarchyGuard] " + player.getName()
+                    + ": UPDATE_SIGN recebido pos=" + position
+                    + " front=" + frontText
+                    + " lines=" + formatLines(lines));
+        }
+
+        try {
+            player.getScheduler().run(plugin, task -> {
+                if (player.isOnline()) {
+                    guardManager.handleSignUpdate(player, position, lines);
+                }
+            }, null);
+        } catch (Throwable error) {
+            plugin.getLogger().warning("[AnarchyGuard] falha ao agendar tratamento de UPDATE_SIGN de "
+                    + player.getName() + ": " + error.getMessage());
+        }
+    }
+
+    private static String formatLines(String[] lines) {
+        if (lines == null || lines.length == 0) {
+            return "[]";
+        }
+        StringBuilder builder = new StringBuilder("[");
+        for (int i = 0; i < lines.length; i++) {
+            if (i > 0) {
+                builder.append(", ");
             }
-        }, null);
+            builder.append('\'').append(GuardManager.sanitizeDebug(lines[i])).append('\'');
+        }
+        return builder.append(']').toString();
     }
 
     private void handlePluginMessage(PacketReceiveEvent event, WrapperCommonClientPluginMessage<?> message) {

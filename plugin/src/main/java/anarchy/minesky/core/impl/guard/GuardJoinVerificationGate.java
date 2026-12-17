@@ -235,42 +235,39 @@ public final class GuardJoinVerificationGate {
         PlayerGate gate = gate(uuid);
         synchronized (gate) {
             cancelSafetyLocked(gate);
-        }
-        debug(gate, "scheduling safety release in " + delayTicks + " tick(s) generation=" + expectedGeneration);
-        ScheduledTask task;
-        try {
-            task = player.getScheduler().runDelayed(
-                    plugin,
-                    scheduled -> {
-                        gate.safetyTask.compareAndSet(scheduled, null);
-                        if (shuttingDown) {
-                            return;
-                        }
-                        if (gate.generation.get() != expectedGeneration) {
-                            debug(gate, "safety release skipped; generation " + expectedGeneration
-                                    + " superseded by " + gate.generation.get());
-                            return;
-                        }
-                        if (!blocksWelcomeDialog(uuid)) {
-                            debug(gate, "safety release skipped; gate already open (state=" + stateLabel(uuid) + ")");
-                            return;
-                        }
-                        logger.warning("[GuardGate] " + label(gate, player.getName())
-                                + ": safety release forcing completion (state=" + stateLabel(uuid)
-                                + ", generation=" + expectedGeneration
-                                + ", activeSession=" + activeSessionCheck.test(uuid) + ")");
-                        onRelease.run();
-                        complete(uuid, expectedGeneration, State.COMPLETED, player.getName(), "safety timeout");
-                    },
-                    null,
-                    delayTicks);
-        } catch (Throwable error) {
-            logger.log(Level.WARNING, "[GuardGate] falha ao agendar safety release", error);
-            return;
-        }
-        ScheduledTask previous = gate.safetyTask.getAndSet(task);
-        if (previous != null && previous != task) {
-            previous.cancel();
+            debug(gate, "scheduling safety release in " + delayTicks + " tick(s) generation=" + expectedGeneration);
+            ScheduledTask task;
+            try {
+                task = player.getScheduler().runDelayed(
+                        plugin,
+                        scheduled -> {
+                            gate.safetyTask.compareAndSet(scheduled, null);
+                            if (shuttingDown) {
+                                return;
+                            }
+                            if (gate.generation.get() != expectedGeneration) {
+                                debug(gate, "safety release skipped; generation " + expectedGeneration
+                                        + " superseded by " + gate.generation.get());
+                                return;
+                            }
+                            if (!blocksWelcomeDialog(uuid)) {
+                                debug(gate, "safety release skipped; gate already open (state=" + stateLabel(uuid) + ")");
+                                return;
+                            }
+                            logger.warning("[GuardGate] " + label(gate, player.getName())
+                                    + ": safety release forcing completion (state=" + stateLabel(uuid)
+                                    + ", generation=" + expectedGeneration
+                                    + ", activeSession=" + activeSessionCheck.test(uuid) + ")");
+                            onRelease.run();
+                            complete(uuid, expectedGeneration, State.COMPLETED, player.getName(), "safety timeout");
+                        },
+                        null,
+                        delayTicks);
+            } catch (Throwable error) {
+                logger.log(Level.WARNING, "[GuardGate] falha ao agendar safety release", error);
+                return;
+            }
+            gate.safetyTask.set(task);
         }
     }
 

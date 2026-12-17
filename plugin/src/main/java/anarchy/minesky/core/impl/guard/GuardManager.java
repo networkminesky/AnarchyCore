@@ -24,6 +24,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -46,6 +47,9 @@ public final class GuardManager {
 
     public static final String PROXY_KICK_CHANNEL = "minesky:kick";
     private static final long PROXY_KICK_FALLBACK_TICKS = 10L;
+    private static final int MAX_CHUNK_WAIT_ATTEMPTS = 10;
+    private static final long CHUNK_WAIT_RETRY_TICKS = 10L;
+    private static final long SIGN_REVERT_DELAY_TICKS = 5L;
 
     private enum Outcome {
         CLEAN,
@@ -145,28 +149,33 @@ public final class GuardManager {
                 sessions.remove(uuid, active);
             }
         });
-        player.getScheduler().runDelayed(
-                plugin,
-                task -> {
-                    if (!player.isOnline()) {
-                        welcomeGate.clear(uuid);
-                        return;
-                    }
-                    if (shuttingDown.get()) {
-                        return;
-                    }
-                    if (shouldSkip(player)) {
-                        abandonSession(player, "join ignorado");
-                        welcomeGate.prepareJoin(player, false);
-                        return;
-                    }
-                    snapshots.refreshFromPlayer(player);
-                    if (!startCheck(player, "join") && !isChecking(uuid)) {
-                        welcomeGate.markCompleted(uuid, player.getName(), "join check not started");
-                    }
-                },
-                null,
-                settings.joinDelayTicks());
+        try {
+            player.getScheduler().runDelayed(
+                    plugin,
+                    task -> {
+                        if (!player.isOnline()) {
+                            welcomeGate.clear(uuid);
+                            return;
+                        }
+                        if (shuttingDown.get()) {
+                            return;
+                        }
+                        if (shouldSkip(player)) {
+                            abandonSession(player, "join ignorado");
+                            welcomeGate.prepareJoin(player, false);
+                            return;
+                        }
+                        snapshots.refreshFromPlayer(player);
+                        if (!startCheck(player, "join") && !isChecking(uuid)) {
+                            welcomeGate.markCompleted(uuid, player.getName(), "join check not started");
+                        }
+                    },
+                    null,
+                    settings.joinDelayTicks());
+        } catch (Throwable error) {
+            plugin.getLogger().log(Level.WARNING, "[AnarchyGuard] falha ao agendar join check", error);
+            welcomeGate.markCompleted(uuid, player.getName(), "falha ao agendar join check");
+        }
     }
 
     public void setWelcomeGateDebug(boolean debugLogging) {
@@ -221,7 +230,7 @@ public final class GuardManager {
                 if (shuttingDown.get() || !player.isOnline()) {
                     return;
                 }
-                startCheckOwned(player, trigger);
+                startCheckOwned(player, trigger, 0);
             }, null);
             return true;
         } catch (Throwable error) {
@@ -230,8 +239,11 @@ public final class GuardManager {
         }
     }
 
-    private void startCheckOwned(Player player, String trigger) {
+    private void startCheckOwned(Player player, String trigger, int chunkWaitAttempts) {
         if (shuttingDown.get() || !player.isOnline()) {
+            return;
+        }
+        if (shouldSkip(player)) {
             return;
         }
         UUID uuid = player.getUniqueId();
@@ -241,6 +253,29 @@ public final class GuardManager {
         }
         if (PacketEvents.getAPI() == null) {
             recordUnstarted(player, trigger, "PacketEvents indisponível");
+            return;
+        }
+        Location currentLocation = player.getLocation();
+        long chunkKey = Chunk.getChunkKey(currentLocation.getBlockX() >> 4, currentLocation.getBlockZ() >> 4);
+        if (!player.isChunkSent(chunkKey)) {
+            if (chunkWaitAttempts >= MAX_CHUNK_WAIT_ATTEMPTS) {
+                plugin.getLogger().warning("[AnarchyGuard] " + player.getName()
+                        + ": chunk do jogador não foi enviado ao cliente; verificação inconclusiva.");
+                recordUnstarted(player, trigger, "chunk do jogador não enviado ao cliente");
+                return;
+            }
+            debug(player, "Aguardando chunk ser enviado ao cliente (tentativa "
+                    + (chunkWaitAttempts + 1) + "/" + MAX_CHUNK_WAIT_ATTEMPTS + ") chunkKey=" + chunkKey);
+            try {
+                player.getScheduler().runDelayed(
+                        plugin,
+                        task -> startCheckOwned(player, trigger, chunkWaitAttempts + 1),
+                        null,
+                        CHUNK_WAIT_RETRY_TICKS);
+            } catch (Throwable error) {
+                plugin.getLogger().log(Level.WARNING, "[AnarchyGuard] falha ao reagendar verificação aguardando chunk", error);
+                recordUnstarted(player, trigger, "falha ao reagendar verificação");
+            }
             return;
         }
         snapshots.refreshFromPlayer(player);
@@ -410,12 +445,14 @@ public final class GuardManager {
                         + batch.probes().stream().map(GuardProbe::id).toList());
 
         if (settings.instantPacketBurst()) {
-            sendInstantSignBurst(user, pos, batch.probes(), batch.nonce(), signState);
-            revertVirtualSign(player, session, airState);
+            sendInstantSignBurst(player, user, pos, batch.probes(), batch.nonce(), signState);
+            scheduleSignRevert(player, session, batch, airState);
             return;
         }
 
+        debug(player, "→ BlockChange oak_sign pos=" + pos);
         user.sendPacket(new WrapperPlayServerBlockChange(pos, signState));
+        debug(player, "→ BlockEntityData sign pos=" + pos + " lines=" + batch.probes().size());
         user.sendPacket(new WrapperPlayServerBlockEntityData(
                 pos,
                 BlockEntityTypes.SIGN,
@@ -433,6 +470,7 @@ public final class GuardManager {
                             || session.currentBatch() != batch) {
                         return;
                     }
+                    debug(player, "→ OpenSignEditor pos=" + pos + " front=true");
                     user.sendPacket(new WrapperPlayServerOpenSignEditor(pos, true));
                     player.getScheduler().runDelayed(
                             plugin,
@@ -446,8 +484,9 @@ public final class GuardManager {
                                         || session.currentBatch() != batch) {
                                     return;
                                 }
+                                debug(player, "→ CloseWindow id=0 pos=" + pos);
                                 user.sendPacket(new WrapperPlayServerCloseWindow(0));
-                                revertVirtualSign(player, session, airState);
+                                scheduleSignRevert(player, session, batch, airState);
                             },
                             null,
                             settings.closeDelayTicks());
@@ -460,15 +499,51 @@ public final class GuardManager {
      * Sequência SNITCH/Donut: todos os clientbound no mesmo tick — editor abre e fecha antes de renderizar.
      */
     private void sendInstantSignBurst(
+            Player player,
             User user,
             Vector3i pos,
             List<GuardProbe> probes,
             String nonce,
             WrappedBlockState signState) {
+        debug(player, "→ BlockChange oak_sign pos=" + pos + " (instant burst)");
         user.sendPacket(new WrapperPlayServerBlockChange(pos, signState));
+        debug(player, "→ BlockEntityData sign pos=" + pos + " lines=" + probes.size() + " (instant burst)");
         user.sendPacket(new WrapperPlayServerBlockEntityData(pos, BlockEntityTypes.SIGN, buildSignNbt(probes, nonce)));
+        debug(player, "→ OpenSignEditor pos=" + pos + " front=true (instant burst)");
         user.sendPacket(new WrapperPlayServerOpenSignEditor(pos, true));
+        debug(player, "→ CloseWindow id=0 pos=" + pos + " (instant burst)");
         user.sendPacket(new WrapperPlayServerCloseWindow(0));
+    }
+
+    private void scheduleSignRevert(
+            Player player,
+            GuardSession session,
+            GuardSession.SignBatch batch,
+            WrappedBlockState airState) {
+        if (player == null || session == null || batch == null) {
+            return;
+        }
+        debug(player, "Agendando revert (Air) pos=" + batch.position() + " em " + SIGN_REVERT_DELAY_TICKS + " ticks");
+        try {
+            player.getScheduler().runDelayed(
+                    plugin,
+                    task -> {
+                        if (!player.isOnline() || shuttingDown.get()) {
+                            return;
+                        }
+                        if (sessions.get(player.getUniqueId()) != session
+                                || session.currentBatch() != batch
+                                || session.phase() != GuardSession.Phase.WAITING_RESPONSE) {
+                            debug(player, "Revert atrasado ignorado (sessão/batch mudou) pos=" + batch.position());
+                            return;
+                        }
+                        revertVirtualSign(player, session, airState);
+                    },
+                    null,
+                    SIGN_REVERT_DELAY_TICKS);
+        } catch (Throwable error) {
+            plugin.getLogger().log(Level.WARNING, "[AnarchyGuard] falha ao agendar revert da placa virtual", error);
+        }
     }
 
     private void revertVirtualSign(Player player, GuardSession session, WrappedBlockState airState) {
@@ -488,6 +563,7 @@ public final class GuardManager {
         if (user == null) {
             return;
         }
+        debug(player, "→ BlockChange air (revert) pos=" + session.signPosition());
         user.sendPacket(new WrapperPlayServerBlockChange(session.signPosition(), airState));
         session.markSignReverted();
     }
@@ -512,14 +588,27 @@ public final class GuardManager {
             }
         }
 
+        NBTList<NBTCompound> backMessages = NBTList.createCompoundList();
+        for (int line = 0; line < 4; line++) {
+            NBTCompound empty = new NBTCompound();
+            empty.setTag("text", new NBTString(""));
+            backMessages.addTag(empty);
+        }
+
         NBTCompound frontText = new NBTCompound();
         frontText.setTag("messages", messages);
         frontText.setTag("color", new NBTString("black"));
         frontText.setTag("has_glowing_text", new NBTByte(false));
 
+        NBTCompound backText = new NBTCompound();
+        backText.setTag("messages", backMessages);
+        backText.setTag("color", new NBTString("black"));
+        backText.setTag("has_glowing_text", new NBTByte(false));
+
         NBTCompound root = new NBTCompound();
         root.setTag("is_waxed", new NBTByte(false));
         root.setTag("front_text", frontText);
+        root.setTag("back_text", backText);
         return root;
     }
 
@@ -531,11 +620,17 @@ public final class GuardManager {
             lines = new String[0];
         }
         GuardSession session = sessions.get(player.getUniqueId());
-        if (session == null || session.phase() != GuardSession.Phase.WAITING_RESPONSE) {
+        if (session == null) {
+            debug(player, "UPDATE_SIGN descartado: sem sessão ativa (pos=" + position + ") ");
+            return;
+        }
+        if (session.phase() != GuardSession.Phase.WAITING_RESPONSE) {
+            debug(player, "UPDATE_SIGN descartado: fase=" + session.phase() + " (pos=" + position + ")");
             return;
         }
         if (welcomeGate.currentGeneration(player.getUniqueId()) != session.generation()) {
-            debug(player, "UPDATE_SIGN de geração antiga ignorado");
+            debug(player, "UPDATE_SIGN descartado: geração antiga ganhou sessionGen=" + session.generation()
+                    + " gateGen=" + welcomeGate.currentGeneration(player.getUniqueId()));
             return;
         }
         if (!session.worldId().equals(player.getWorld().getUID())) {
@@ -545,10 +640,8 @@ public final class GuardManager {
 
         GuardSession.SignBatch batch = session.currentBatch();
         if (batch == null || !batch.position().equals(position)) {
-            if (settings.debugConsole()) {
-                debug(player, "UPDATE_SIGN ignorado pos=" + position + " (batch esperado="
-                        + (batch != null ? batch.position() : "null") + ")");
-            }
+            debug(player, "UPDATE_SIGN descartado: posição divergente pos=" + position + " (batch esperado="
+                    + (batch != null ? batch.position() : "null") + ")");
             return;
         }
 
@@ -1450,7 +1543,7 @@ public final class GuardManager {
                         + status);
     }
 
-    private static String sanitizeDebug(String value) {
+    static String sanitizeDebug(String value) {
         if (value == null) {
             return "";
         }

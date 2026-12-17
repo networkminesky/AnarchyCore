@@ -148,10 +148,10 @@ punishments:
     - type: kick
     - type: console
       commands:
-        - "tempban {player} 1h {reason}"
+        - "tempban {player} 1h -g {reason}"
     - type: console
       commands:
-        - "tempban {player} 12h {reason}"
+        - "tempban {player} 12h -g {reason}"
 
 history:
   max-entries-per-player: 100
@@ -215,4 +215,3 @@ fog-of-war:
     max-distance: 24.0
   locator-bar:
     hide-when-stealthed: true
-
