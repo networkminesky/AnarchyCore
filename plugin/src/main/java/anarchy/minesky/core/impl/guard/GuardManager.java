@@ -612,7 +612,29 @@ public final class GuardManager {
         return root;
     }
 
+    /**
+     * Checagem thread-safe usada pelo listener inbound (thread Netty) para decidir
+     * se o UPDATE_SIGN pertence à sessão antes de cancelar o pacote.
+     */
+    public boolean isSignUpdateAcceptedFor(UUID uuid, Vector3i position, boolean frontText) {
+        if (shuttingDown.get() || uuid == null || position == null) {
+            return false;
+        }
+        GuardSession session = sessions.get(uuid);
+        if (session == null || session.phase() != GuardSession.Phase.WAITING_RESPONSE) {
+            return false;
+        }
+        if (welcomeGate.currentGeneration(uuid) != session.generation()) {
+            return false;
+        }
+        return session.matchesSignUpdate(position, frontText);
+    }
+
     public void handleSignUpdate(Player player, Vector3i position, String[] lines) {
+        handleSignUpdate(player, position, lines, true);
+    }
+
+    public void handleSignUpdate(Player player, Vector3i position, String[] lines, boolean frontText) {
         if (shuttingDown.get() || player == null || position == null) {
             return;
         }
@@ -639,10 +661,17 @@ public final class GuardManager {
         }
 
         GuardSession.SignBatch batch = session.currentBatch();
-        if (batch == null || !batch.position().equals(position)) {
-            debug(player, "UPDATE_SIGN descartado: posição divergente pos=" + position + " (batch esperado="
+        if (batch == null || !GuardSession.matchesSignPosition(batch.position(), position, frontText)) {
+            debug(player, "UPDATE_SIGN descartado: posição divergente pos=" + position
+                    + " front=" + frontText + " (batch esperado="
                     + (batch != null ? batch.position() : "null") + ")");
             return;
+        }
+        if (!batch.position().equals(position)) {
+            debug(player, "UPDATE_SIGN aceito por offset CoordinateOffset pos=" + position
+                    + " esperado=" + batch.position()
+                    + " dx=" + (position.getX() - batch.position().getX())
+                    + " dz=" + (position.getZ() - batch.position().getZ()));
         }
 
         session.cancelTimeout();
@@ -688,6 +717,14 @@ public final class GuardManager {
     }
 
     private boolean isModDetected(GuardProbe probe, EchoInterpretation echo, String nonce) {
+        return isModDetected(probe, echo, nonce, settings.acceptTranslationKeyEcho());
+    }
+
+    static boolean isModDetected(
+            GuardProbe probe,
+            EchoInterpretation echo,
+            String nonce,
+            boolean acceptTranslationKeyEcho) {
         if (echo.unresolvedComponent()) {
             // JSON devolvido intacto: comportamento de cliente que não aplicou o translate.
             return false;
@@ -696,23 +733,35 @@ public final class GuardManager {
             // Linha vazia / linha ausente não prova que o cliente renderizou o probe.
             return true;
         }
-        if (isAcceptedVanillaEcho(probe, echo.plain(), nonce)) {
+        if (isAcceptedVanillaEcho(probe, echo.plain(), nonce, acceptTranslationKeyEcho)) {
             return false;
         }
         return true;
     }
 
-    private boolean isAcceptedVanillaEcho(GuardProbe probe, String plain, String nonce) {
+    private static boolean isAcceptedVanillaEcho(
+            GuardProbe probe,
+            String plain,
+            String nonce,
+            boolean acceptTranslationKeyEcho) {
         if (equalsNormalized(plain, GuardSignTokens.effectiveFallback(probe, nonce))) {
             return true;
         }
         if ((nonce == null || nonce.isBlank()) && equalsNormalized(plain, probe.fallback())) {
             return true;
         }
-        return settings.acceptTranslationKeyEcho() && equalsNormalized(plain, probe.translationKey());
+        return acceptTranslationKeyEcho && equalsNormalized(plain, probe.translationKey());
     }
 
     private EchoInterpretation interpretEcho(String raw, GuardProbe probe, String nonce) {
+        return interpretEcho(raw, probe, nonce, settings.acceptTranslationKeyEcho());
+    }
+
+    static EchoInterpretation interpretEcho(
+            String raw,
+            GuardProbe probe,
+            String nonce,
+            boolean acceptTranslationKeyEcho) {
         if (raw == null || raw.isBlank()) {
             return EchoInterpretation.empty();
         }
@@ -745,7 +794,7 @@ public final class GuardManager {
                             // Cliente devolveu o componente JSON intacto (não resolveu tradução) — vanilla/timing.
                             return EchoInterpretation.unresolvedEcho();
                         }
-                        if (settings.acceptTranslationKeyEcho()) {
+                        if (acceptTranslationKeyEcho) {
                             return EchoInterpretation.resolved(translate);
                         }
                     }
@@ -787,7 +836,7 @@ public final class GuardManager {
         return value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
-    private record EchoInterpretation(boolean unresolvedComponent, String plain) {
+    record EchoInterpretation(boolean unresolvedComponent, String plain) {
         static EchoInterpretation empty() {
             return new EchoInterpretation(false, "");
         }

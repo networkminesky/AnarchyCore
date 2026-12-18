@@ -64,17 +64,23 @@ public final class GuardPacketListener extends PacketListenerAbstract {
             return;
         }
 
+        boolean accepted = guardManager.isSignUpdateAcceptedFor(player.getUniqueId(), position, frontText);
+        if (accepted) {
+            event.setCancelled(true);
+        }
+
         if (guardManager.settings().debugConsole()) {
             plugin.getLogger().info("[AnarchyGuard] " + player.getName()
                     + ": UPDATE_SIGN recebido pos=" + position
                     + " front=" + frontText
+                    + (accepted ? " status=aceito/cancelado" : " status=nao-cancelado")
                     + " lines=" + formatLines(lines));
         }
 
         try {
             player.getScheduler().run(plugin, task -> {
                 if (player.isOnline()) {
-                    guardManager.handleSignUpdate(player, position, lines);
+                    guardManager.handleSignUpdate(player, position, lines, frontText);
                 }
             }, null);
         } catch (Throwable error) {

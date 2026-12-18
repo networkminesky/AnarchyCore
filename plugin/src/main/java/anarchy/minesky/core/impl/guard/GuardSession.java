@@ -22,8 +22,8 @@ final class GuardSession {
     private final List<SignBatch> batches = new ArrayList<>();
     private final List<GuardProbe> detected = new ArrayList<>();
     private volatile int generation;
-    private int batchIndex;
-    private Phase phase = Phase.WAITING_RESPONSE;
+    private volatile int batchIndex;
+    private volatile Phase phase = Phase.WAITING_RESPONSE;
     private volatile ScheduledTask timeoutTask;
     private volatile boolean timeoutCancelled;
     private volatile boolean signSent;
@@ -46,10 +46,33 @@ final class GuardSession {
     }
 
     SignBatch currentBatch() {
-        if (batchIndex >= batches.size()) {
+        int index = batchIndex;
+        if (index < 0 || index >= batches.size()) {
             return null;
         }
-        return batches.get(batchIndex);
+        return batches.get(index);
+    }
+
+    boolean matchesSignUpdate(Vector3i position, boolean frontText) {
+        if (phase != Phase.WAITING_RESPONSE) {
+            return false;
+        }
+        SignBatch batch = currentBatch();
+        if (batch == null) {
+            return false;
+        }
+        return matchesSignPosition(batch.position(), position, frontText);
+    }
+
+    /**
+     * O CoordinateOffset desloca X/Z dos pacotes por jogador mantendo Y.
+     * Aceita também posição com mesmo Y (front=true) durante a resposta da sessão.
+     */
+    static boolean matchesSignPosition(Vector3i expected, Vector3i actual, boolean frontText) {
+        if (expected == null || actual == null || !frontText) {
+            return false;
+        }
+        return expected.equals(actual) || expected.getY() == actual.getY();
     }
 
     void advanceBatch() {
